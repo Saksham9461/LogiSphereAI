@@ -206,6 +206,7 @@ export interface Vehicle {
   reg?: string;
   type: string;
   maxLoadCapacity: number;
+  payloadCapacity?: number;
   capacity?: number;
   odometer: number;
   acquisitionCost: number;
@@ -242,6 +243,8 @@ export interface Trip {
   source: string;
   destination: string;
   cargoWeight?: number | string;
+  dispatchDate?: string;
+  date?: string;
   status:
     | 'PENDING_APPROVAL'
     | 'ACCEPTED'
@@ -255,7 +258,7 @@ export interface Trip {
     | 'CANCELLED'
     | string;
   distanceKm?: number;
-  plannedDistance?: string;
+  plannedDistance?: string | number;
   completedDistance?: string;
   progressPercent?: number;
   eta?: string;
@@ -285,11 +288,15 @@ export interface LiveVehicle {
   isLive: boolean;
   freshness: 'LIVE' | 'UPDATING' | 'STALE' | 'NO_SIGNAL';
   lastUpdated: string | null;
+  eta?: string;
 }
 
 export interface AttendanceRecord {
   id: string;
   userId?: string;
+  staffName?: string;
+  staffEmail?: string;
+  staffRole?: string;
   date: string;
   clockInTime: string;
   clockOutTime: string | null;
@@ -299,6 +306,60 @@ export interface AttendanceRecord {
   latitude?: number;
   longitude?: number;
   autoClockOut?: boolean;
+  clockOutType?: 'MANUAL' | 'AUTOMATIC' | 'IN_PROGRESS' | null;
+  duration?: string;
+  durationMinutes?: number;
+}
+
+export interface AttendanceSessionReportItem {
+  id: string;
+  sessionNumber: number;
+  clockInTime: string;
+  clockOutTime: string | null;
+  durationMinutes: number;
+  duration: string;
+  clockOutType: 'MANUAL' | 'AUTOMATIC' | 'IN_PROGRESS';
+  autoClockOut: boolean;
+  locationName: string;
+  distanceFromOffice: number;
+  latitude?: number;
+  longitude?: number;
+  status: string;
+}
+
+export interface GroupedAttendanceReportItem {
+  id: string;
+  userId: string;
+  staffName: string;
+  staffEmail: string;
+  staffRole: string;
+  date: string;
+  dateKey: string;
+  totalWorkedMinutes: number;
+  totalWorkedDuration: string;
+  sessionsCount: number;
+  status: 'COMPLETED' | 'IN_PROGRESS' | 'AUTO_CLOSED';
+  hasAutoClockOut: boolean;
+  sessions: AttendanceSessionReportItem[];
+}
+
+export interface AttendanceReportMetrics {
+  totalStaff: number;
+  totalDays: number;
+  totalSessions: number;
+  totalWorkedMinutes: number;
+  totalWorkedHours: string;
+  totalAutoClosed: number;
+}
+
+export interface GroupedAttendanceReportResponse {
+  items: GroupedAttendanceReportItem[];
+  metrics: AttendanceReportMetrics | null;
+  total: number;
+  page: number;
+  totalPages: number;
+  isManager: boolean;
+  userRole: string;
 }
 
 export interface AttendanceStatusResponse {

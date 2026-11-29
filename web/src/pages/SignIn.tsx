@@ -31,6 +31,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -93,7 +94,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
   };
 
   return (
-    <div className="saas-main-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3.5rem 1rem' }}>
+    <div className="saas-main-content saas-signin-shell">
       {/* Full-Screen Loader matching App/ while signing in */}
       <FullScreenLoader
         show={loading}
@@ -108,7 +109,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
               Fleet Portal Access
             </span>
             <h1 style={{ fontSize: '1.85rem', fontWeight: 800, color: '#111827', letterSpacing: '-0.02em', marginBottom: '0.5rem' }}>
-              Sign In to LogiSphere AI
+              LogiSphere AI
             </h1>
             <p style={{ color: '#4B5563', fontSize: '0.9rem' }}>
               Enter your enterprise organization credentials to access the fleet console.
@@ -139,7 +140,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
             {/* Email Field */}
             <div className="saas-input-group">
               <label className="saas-label" htmlFor="signin-email">
-                Account Work Email *
+                Email *
               </label>
               <div className="saas-input-wrap">
                 <Mail className="saas-input-icon" size={18} />
@@ -166,6 +167,21 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
                 <label className="saas-label" htmlFor="signin-password" style={{ marginBottom: 0 }}>
                   Password *
                 </label>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotHelp((prev) => !prev)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    color: '#B45309',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Forgot Password?
+                </button>
               </div>
               <div className="saas-input-wrap">
                 <Lock className="saas-input-icon" size={18} />
@@ -192,12 +208,28 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
                 </button>
               </div>
               {fieldErrors.password && <div className="saas-field-error">{fieldErrors.password}</div>}
+              {showForgotHelp && (
+                <div
+                  style={{
+                    marginTop: '0.5rem',
+                    padding: '0.65rem 0.8rem',
+                    borderRadius: 8,
+                    background: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                    color: '#92400E',
+                    fontSize: '0.8rem',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Please contact your organization administrator to reset your password and issue a temporary password.
+                </div>
+              )}
             </div>
 
-            {/* Optional Role Specification */}
+            {/* Role Selector */}
             <div className="saas-input-group">
               <label className="saas-label" htmlFor="signin-role">
-                Assigned Role (Optional / Auto-Detected)
+                Role
               </label>
               <div className="saas-input-wrap">
                 <Shield className="saas-input-icon" size={18} />
@@ -217,11 +249,11 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
                   }}
                 >
                   <option value="">Auto-Detect from Account</option>
-                  <option value="ROLE_MANAGER">Fleet Operations Manager</option>
+                  <option value="ROLE_MANAGER">Fleet Manager</option>
                   <option value="ROLE_DISPATCHER">Dispatcher</option>
                   <option value="ROLE_SAFETY_OFFICER">Safety Officer</option>
                   <option value="ROLE_FINANCE">Financial Analyst</option>
-                  <option value="ROLE_DRIVER">Fleet Driver</option>
+                  <option value="ROLE_DRIVER">Driver</option>
                 </select>
                 <ChevronDown
                   size={16}
@@ -245,7 +277,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
                 style={{ accentColor: '#F59E0B', cursor: 'pointer', width: 16, height: 16 }}
               />
               <label htmlFor="remember-me" style={{ fontSize: '0.85rem', color: '#4B5563', cursor: 'pointer' }}>
-                Remember session on this device
+                Remember Me
               </label>
             </div>
 
@@ -259,11 +291,11 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
               {loading ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                   <ActivityIndicator size="small" color="#1A1200" />
-                  <span>Authenticating...</span>
+                  <span>Signing In...</span>
                 </div>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                  <span>Sign In to Fleet Console</span>
+                  <span>Sign In</span>
                   <ArrowRight size={16} />
                 </div>
               )}
@@ -279,7 +311,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
 
           {/* Links */}
           <div style={{ marginTop: '1.75rem', paddingTop: '1.25rem', borderTop: '1px solid #E5E7EB', textAlign: 'center', fontSize: '0.85rem', color: '#6B7280' }}>
-            New fleet company?{' '}
+            New fleet company?{' '} <br/>
             <button
               type="button"
               onClick={() => onNavigate('signup')}
@@ -295,6 +327,25 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
             >
               Check Status
             </button>
+            <div style={{ marginTop: '0.85rem' }}>
+              <button
+                type="button"
+                onClick={() => onNavigate('home')}
+                style={{
+                  color: '#6B7280',
+                  fontSize: '0.8rem',
+                  fontWeight: 500,
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                }}
+              >
+                &larr; Back to Home
+              </button>
+            </div>
           </div>
         </div>
       </div>

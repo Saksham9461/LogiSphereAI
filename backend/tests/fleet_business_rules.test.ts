@@ -633,7 +633,7 @@ describe('LogiSphere AI — Mandatory Fleet Business Rules Audit Suite', { timeo
       expect(updated.status).toBe('IN_SHOP');
     });
 
-    it('8.2 Prevents placing a vehicle that is on an active trip into maintenance', async () => {
+    it('8.2 Marks active trip as INTERRUPTED during maintenance and restores it on completion', async () => {
       const veh = await createVehicle('R8ONTRIP', 2500);
       const drv = await createValidDriver('R8D');
 
@@ -650,16 +650,28 @@ describe('LogiSphere AI — Mandatory Fleet Business Rules Audit Suite', { timeo
       const tripID = getTripId(tRes);
       await request(app).put(`/api/trip/${tripID}/status`).set('Authorization', `Bearer ${managerToken}`).send({ status: 'ACCEPTED' });
 
-      // Vehicle is ON_TRIP, attempting to create maintenance must be rejected
+      // Placing vehicle into active maintenance marks the active trip as INTERRUPTED and vehicle as IN_SHOP
       const mRes = await request(app).post('/api/maintenance/create').send({
         vehicleID: veh.vehicleID,
         serviceType: 'Brake Check',
         cost: 4000,
         status: 'ACTIVE',
       });
+      expect(mRes.status).toBe(201);
 
-      expect(mRes.status).toBe(400);
-      expect(mRes.body.message).toMatch(/active trip|on_trip/i);
+      const tripWhileInMaint = await db.find('trips', { tripID });
+      expect(tripWhileInMaint.status).toBe('INTERRUPTED');
+      const vehWhileInMaint = await db.find('vehicles', { vehicleID: veh.vehicleID });
+      expect(vehWhileInMaint.status).toBe('IN_SHOP');
+
+      // Completing maintenance removes the breakdown mark (restoring trip to IN_TRANSIT) and sets vehicle back to ON_TRIP
+      const cRes = await request(app).put(`/api/maintenance/${mRes.body.id}/complete`);
+      expect(cRes.status).toBe(200);
+
+      const tripAfterMaint = await db.find('trips', { tripID });
+      expect(tripAfterMaint.status).toBe('IN_TRANSIT');
+      const vehAfterMaint = await db.find('vehicles', { vehicleID: veh.vehicleID });
+      expect(vehAfterMaint.status).toBe('ON_TRIP');
     });
   });
 

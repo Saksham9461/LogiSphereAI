@@ -4,18 +4,25 @@
 // ==============================================================================
 
 import { apiClient } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
 import type { Vehicle, Driver } from '../types';
 
 export const fleetService = {
   // Vehicle Operations
-  async getVehicles(): Promise<Vehicle[]> {
-    const response = await apiClient.get('/api/vehicle');
-    const data = response.data;
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.serviceResult)) return data.serviceResult;
-    if (Array.isArray(data?.data)) return data.data;
-    if (Array.isArray(data?.vehicles)) return data.vehicles;
-    return [];
+  async getVehicles(options?: { forceRefresh?: boolean }): Promise<Vehicle[]> {
+    return operationalCache.getOrFetch(
+      'vehicles:list',
+      async () => {
+        const response = await apiClient.get('/api/vehicle');
+        const data = response.data;
+        if (Array.isArray(data)) return data;
+        if (Array.isArray(data?.serviceResult)) return data.serviceResult;
+        if (Array.isArray(data?.data)) return data.data;
+        if (Array.isArray(data?.vehicles)) return data.vehicles;
+        return [];
+      },
+      { ttlMs: 30000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   async registerVehicle(payload: {
@@ -28,6 +35,7 @@ export const fleetService = {
     status?: string;
   }): Promise<Vehicle> {
     const response = await apiClient.post('/api/vehicle/create', payload);
+    operationalCache.invalidate(['vehicles:', 'dashboard:', 'trips:']);
     const data = response.data;
     return data?.serviceResult || data?.data || data?.vehicle || data;
   },
@@ -36,6 +44,7 @@ export const fleetService = {
     const response = await apiClient.put('/api/vehicle/update', payload, {
       params: { id },
     });
+    operationalCache.invalidate(['vehicles:', 'dashboard:', 'trips:']);
     const data = response.data;
     return data?.serviceResult || data?.data || data?.vehicle || data;
   },
@@ -44,20 +53,27 @@ export const fleetService = {
     await apiClient.delete('/api/vehicle/delete', {
       params: { id, confirm },
     });
+    operationalCache.invalidate(['vehicles:', 'dashboard:', 'trips:']);
   },
 
   // Driver Operations
-  async getDrivers(): Promise<Driver[]> {
-    const response = await apiClient.get('/api/user', {
-      params: { role: 'ROLE_DRIVER' },
-    });
-    const data = response.data;
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.serviceResult)) return data.serviceResult;
-    if (Array.isArray(data?.data)) return data.data;
-    if (Array.isArray(data?.drivers)) return data.drivers;
-    if (Array.isArray(data?.users)) return data.users;
-    return [];
+  async getDrivers(options?: { forceRefresh?: boolean }): Promise<Driver[]> {
+    return operationalCache.getOrFetch(
+      'drivers:list',
+      async () => {
+        const response = await apiClient.get('/api/user', {
+          params: { role: 'ROLE_DRIVER' },
+        });
+        const data = response.data;
+        if (Array.isArray(data)) return data;
+        if (Array.isArray(data?.serviceResult)) return data.serviceResult;
+        if (Array.isArray(data?.data)) return data.data;
+        if (Array.isArray(data?.drivers)) return data.drivers;
+        if (Array.isArray(data?.users)) return data.users;
+        return [];
+      },
+      { ttlMs: 30000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   async registerDriver(payload: {
@@ -74,16 +90,32 @@ export const fleetService = {
       ...payload,
       role: 'ROLE_DRIVER',
     });
+    operationalCache.invalidate(['drivers:', 'dashboard:']);
     const data = response.data;
     const driver = data?.serviceResult || data?.data || data?.user || data?.driver || data;
     const credentials = data?.credentials || data?.serviceResult?.credentials || (data?.temporaryPassword ? { email: payload.email, temporaryPassword: data.temporaryPassword } : undefined);
     return { driver, credentials, temporaryPassword: credentials?.temporaryPassword };
   },
 
+  async registerStaff(payload: {
+    name: string;
+    email: string;
+    phoneNo: string;
+    password?: string;
+    role: string;
+  }): Promise<{ user: any; credentials?: { email: string; temporaryPassword: string }; temporaryPassword?: string }> {
+    const response = await apiClient.post('/api/user/create', payload);
+    const data = response.data;
+    const user = data?.serviceResult || data?.data || data?.user || data;
+    const credentials = data?.credentials || data?.serviceResult?.credentials || (data?.temporaryPassword ? { email: payload.email, temporaryPassword: data.temporaryPassword } : undefined);
+    return { user, credentials, temporaryPassword: credentials?.temporaryPassword };
+  },
+
   async updateDriver(id: string, payload: Partial<Driver>): Promise<Driver> {
     const response = await apiClient.put('/api/user/update', payload, {
       params: { id },
     });
+    operationalCache.invalidate(['drivers:', 'dashboard:']);
     const data = response.data;
     return data?.serviceResult || data?.data || data?.user || data?.driver || data;
   },
@@ -92,5 +124,6 @@ export const fleetService = {
     await apiClient.delete('/api/user/delete', {
       params: { id, confirm },
     });
+    operationalCache.invalidate(['drivers:', 'dashboard:']);
   },
 };

@@ -40,6 +40,7 @@ tripRouter.get('/', optionalAuth, async (req, res) => {
       const tripID = t.tripID || t.tripid || t.id;
       const driverID = t.driverID || t.driverid;
       const vehicleID = t.vehicleID || t.vehicleid;
+      const dispatchDate = t.dispatchDate || t.date || (t.createdAt || t.created_at ? String(t.createdAt || t.created_at).split('T')[0] : null);
       return {
         ...t,
         tripID,
@@ -49,6 +50,8 @@ tripRouter.get('/', optionalAuth, async (req, res) => {
         driverid: driverID,
         vehicleID,
         vehicleid: vehicleID,
+        dispatchDate,
+        date: dispatchDate,
       };
     });
     return res.json(trips);
@@ -304,6 +307,8 @@ tripRouter.post('/create', optionalAuth, async (req, res) => {
       cargoWeight,
       source,
       destination,
+      dispatchDate,
+      date,
       sourceLatitude,
       sourceLongitude,
       destinationLatitude,
@@ -394,11 +399,15 @@ tripRouter.post('/create', optionalAuth, async (req, res) => {
       return fail(res, 409, conflict.error || 'Vehicle or driver is already assigned to an active trip');
     }
 
+    const effectiveDate = dispatchDate || date || getTodayBusinessDateString();
+
     const tripData = {
       tripID: `TRP-${Math.floor(1000 + Math.random() * 9000)}`,
       status: 'PENDING_APPROVAL',
       createdById: req.user?.userId || 'usr-manager',
       organization_id: orgId,
+      dispatchDate: effectiveDate,
+      date: effectiveDate,
       ...req.body,
     };
 
@@ -479,6 +488,8 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
   ARRIVED_AT_DROP: ['DELIVERED', 'COMPLETED', 'CANCELLED'],
   DRAFT: ['PENDING_APPROVAL', 'ACCEPTED', 'ASSIGNED', 'DISPATCHED', 'GOING_TO_PICKUP', 'REJECTED', 'CANCELLED'],
   DISPATCHED: ['GOING_TO_PICKUP', 'ARRIVED_AT_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_DROP', 'DELIVERED', 'COMPLETED', 'CANCELLED'],
+  INTERRUPTED: ['IN_TRANSIT', 'ACCEPTED', 'CANCELLED'],
+  BREAKDOWN: ['IN_TRANSIT', 'ACCEPTED', 'CANCELLED'],
 };
 
 // Helper function to update trip status with RBAC and side-effects

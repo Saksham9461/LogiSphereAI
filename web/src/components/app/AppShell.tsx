@@ -10,25 +10,42 @@ import {
   Truck,
   Users,
   Navigation,
+  Map,
   MapPin,
   Clock,
+  FileText,
   Wrench,
   Fuel,
   AlertTriangle,
+  ShieldAlert,
   MessageSquare,
   Sparkles,
   Leaf,
   TrendingUp,
-  LogOut,
+  BarChart3,
   Menu,
   X,
   Building2,
   Shield,
   ChevronRight,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../stores/authStore';
-import { CanonicalRole, getNavItemsForRole, normalizeRole } from '../../utils/rbac';
+import {
+  CanonicalRole,
+  Permission,
+  getNavItemsForRole,
+  hasPermission,
+  normalizeRole,
+} from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
+import { attendanceService } from '../../services/attendanceService';
+import { chatService } from '../../services/chatService';
+import { sosSyncWorker } from '../../services/sosSyncWorker';
+import { operationalCache } from '../../utils/memoryCache';
+import { NotificationBellDropdown } from '../notifications/NotificationBellDropdown';
+import { ConfirmationDialog } from '../common/ConfirmationDialog';
+import { Modal } from '../common/Modal';
 
 // Icon map for dynamic navigation
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -36,20 +53,26 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Truck,
   Users,
   Navigation,
+  Map,
   MapPin,
   Clock,
+  FileText,
   Wrench,
   Fuel,
   AlertTriangle,
+  ShieldAlert,
   MessageSquare,
   Sparkles,
   Leaf,
   TrendingUp,
+  BarChart3,
+  UserPlus,
 };
 
 interface AppShellProps {
   currentRoute: string;
   onNavigate: (route: string) => void;
+  onSignOut?: () => void;
   children: React.ReactNode;
 }
 
@@ -58,7 +81,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onNavigate,
   children,
 }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
@@ -67,6 +90,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [liveTime, setLiveTime] = useState('');
   const [activeAlertCount, setActiveAlertCount] = useState(0);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
+  const [sosTriggering, setSosTriggering] = useState(false);
+  const [sosFeedback, setSosFeedback] = useState<{ title: string; message: string } | null>(null);
+  const [clockInStatus, setClockInStatus] = useState<'loading' | 'clocked_in' | 'not_clocked_in'>('loading');
+  const [showClockInRequiredModal, setShowClockInRequiredModal] = useState(false);
 
   // Resize listener for responsive desktop collapse vs mobile drawer (768px mobile breakpoint)
   useEffect(() => {
@@ -81,9 +109,121 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Prevent background scrolling on small devices when mobile sidebar is open
+  useEffect(() => {
+    if (mobileOpen) {
+      document.body.classList.add('sidebar-open');
+      document.documentElement.classList.add('sidebar-open');
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.classList.remove('sidebar-open');
+        document.documentElement.classList.remove('sidebar-open');
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [mobileOpen]);
+
+  // Global observer to lock background body scroll and dismiss modal when clicking backdrop
+  useEffect(() => {
+    const checkModalState = () => {
+      const hasModal = !!document.querySelector('.modal-overlay, .admin-modal-overlay');
+      if (hasModal) {
+        document.documentElement.classList.add('modal-open');
+        document.body.classList.add('modal-open');
+      } else {
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      checkModalState();
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    checkModalState();
+
+    const handleGlobalOverlayClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target &&
+        (target.classList.contains('modal-overlay') || target.classList.contains('admin-modal-overlay'))
+      ) {
+        // Find close or cancel button inside the modal and trigger click
+        const closeBtn = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="Close"], button.admin-modal-close, button.btn-secondary, button:has(svg)'
+        );
+        if (closeBtn) {
+          closeBtn.click();
+        }
+      }
+    };
+
+    document.addEventListener('click', handleGlobalOverlayClick);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('click', handleGlobalOverlayClick);
+      document.documentElement.classList.remove('modal-open');
+      document.body.classList.remove('modal-open');
+    };
+  }, []);
+
   // Derive allowed navigation items from RBAC
   const navItems = getNavItemsForRole(user?.role);
   const canonicalRole = normalizeRole(user?.role);
+  const isDriverSosAllowed =
+    canonicalRole === CanonicalRole.DRIVER && hasPermission(user?.role, Permission.SOS_TRIGGER);
+
+  const handleConfirmTriggerSos = async () => {
+    if (sosTriggering) return;
+    setSosTriggering(true);
+    try {
+      let latitude: number | null = null;
+      let longitude: number | null = null;
+
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 4000,
+              maximumAge: 10000,
+            });
+          });
+          latitude = position.coords.latitude;
+          longitude = position.coords.longitude;
+        } catch {
+          // Proceed without GPS coordinates if browser geolocation is unavailable/denied
+        }
+      }
+
+      await alertService.triggerSOS({
+        latitude,
+        longitude,
+        message: 'Emergency SOS triggered by driver from web console',
+      });
+      setSosConfirmOpen(false);
+      setSosFeedback({
+        title: 'Emergency SOS Dispatched',
+        message:
+          latitude !== null && longitude !== null
+            ? `Your emergency distress signal has been sent with coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)}). Fleet managers and dispatchers have been notified.`
+            : 'Your emergency distress signal has been sent to fleet managers and dispatchers immediately.',
+      });
+    } catch (err: unknown) {
+      setSosConfirmOpen(false);
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to dispatch SOS alert. Please retry or call emergency services.';
+      setSosFeedback({
+        title: 'SOS Dispatch Failed',
+        message: errMsg,
+      });
+    } finally {
+      setSosTriggering(false);
+    }
+  };
 
   // Live operational clock (strictly 12-hour format: hh:mm:ss AM/PM)
   useEffect(() => {
@@ -118,23 +258,84 @@ export const AppShell: React.FC<AppShellProps> = ({
     fetchCounts();
     const pollInterval = setInterval(fetchCounts, 30000);
 
+    // Start offline SOS background sync worker
+    sosSyncWorker.init();
+
     // Live WebSocket connection for SOS notifications
     cleanupWs = alertService.connectAlertsWs({
       onAlertCreated: () => {
+        operationalCache.invalidate(['alerts:']);
         setActiveAlertCount((prev) => prev + 1);
       },
       onAlertResolved: () => {
+        operationalCache.invalidate(['alerts:']);
         setActiveAlertCount((prev) => Math.max(0, prev - 1));
       },
     });
 
+    // Live WebSocket connection for chat notifications
+    const cleanupChatWs = chatService.connectChatWs({});
+
     return () => {
       clearInterval(pollInterval);
+      sosSyncWorker.stop();
       if (cleanupWs) cleanupWs();
+      if (cleanupChatWs) cleanupChatWs();
     };
   }, []);
 
+  // Track attendance clock-in state to enforce mobile-equivalent module gate
+  useEffect(() => {
+    let active = true;
+    const loadAttendance = async () => {
+      try {
+        const res = await attendanceService.getStatus();
+        if (active) {
+          setClockInStatus(res.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        }
+      } catch {
+        // Keep current/loading state if network check fails
+      }
+    };
+    loadAttendance();
+
+    const onAttendanceChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.clockedIn === 'boolean') {
+        setClockInStatus(detail.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        if (detail.clockedIn) {
+          setShowClockInRequiredModal(false);
+        }
+      } else {
+        loadAttendance();
+      }
+    };
+    window.addEventListener('logisphere:attendance-changed', onAttendanceChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('logisphere:attendance-changed', onAttendanceChanged);
+    };
+  }, [user?.id]);
+
+  // Screens always accessible regardless of clock-in state (matching mobile CustomTabBar)
+  const CLOCK_IN_EXEMPT = new Set(['dashboard', 'profile']);
+
+  // Guard direct URL hash navigation when user is not clocked in
+  useEffect(() => {
+    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(currentRoute)) {
+      setShowClockInRequiredModal(true);
+      onNavigate('dashboard');
+    }
+  }, [clockInStatus, currentRoute, onNavigate]);
+
   const handleNavClick = (key: string) => {
+    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(key)) {
+      if (isMobile) {
+        setMobileOpen(false);
+      }
+      setShowClockInRequiredModal(true);
+      return;
+    }
     onNavigate(key);
     if (isMobile) {
       setMobileOpen(false);
@@ -312,18 +513,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {item.label}
                 </span>
                 {isAlertItem && activeAlertCount > 0 && (
-                  <span
-                    style={{
-                      background: '#EF4444',
-                      color: '#FFFFFF',
-                      fontSize: '0.7rem',
-                      fontWeight: 800,
-                      padding: '0.1rem 0.45rem',
-                      borderRadius: 999,
-                      animation: 'pulse 2s infinite',
-                      flexShrink: 0,
-                    }}
-                  >
+                  <span className="sidebar-badge">
                     {activeAlertCount}
                   </span>
                 )}
@@ -387,22 +577,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={logout}
-            className="btn-secondary"
-            style={{
-              width: '100%',
-              justifyContent: 'center',
-              fontSize: '0.8rem',
-              padding: desktopCollapsed && !isMobile ? '0.45rem 0' : '0.45rem',
-            }}
-            title="Sign Out"
-          >
-            <LogOut size={15} style={{ flexShrink: 0 }} />
-            <span className="sidebar-full-only">Sign Out</span>
-          </button>
         </div>
       </aside>
 
@@ -431,21 +605,34 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Menu size={22} />
             </button>
 
-            {/* Breadcrumb */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem' }}>
-              <span style={{ color: '#6B7280' }}>LogiSphere</span>
-              <ChevronRight size={14} color="#9CA3AF" />
-              <span style={{ fontWeight: 700, color: '#111827', textTransform: 'capitalize' }}>
+            {/* Greeting + Breadcrumb */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.875rem', minWidth: 0 }}>
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: '#111827',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 180,
+                }}
+              >
+                Hey! {user?.name || 'User'}
+              </span>
+              <span className="header-breadcrumb-root" style={{ color: '#D1D5DB' }}>|</span>
+              <span className="header-breadcrumb-root" style={{ color: '#6B7280' }}>LogiSphere</span>
+              <ChevronRight className="header-breadcrumb-root" size={14} color="#9CA3AF" />
+              <span className="header-breadcrumb-root" style={{ fontWeight: 700, color: '#111827', textTransform: 'capitalize' }}>
                 {currentRoute.replace(/-/g, ' ')}
               </span>
             </div>
           </div>
 
           {/* Right Header Status Ribbon */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             {/* Live Operational Clock */}
             <div
-              className="ops-mono"
+              className="ops-mono header-clock"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -470,11 +657,41 @@ export const AppShell: React.FC<AppShellProps> = ({
               <span>{liveTime || '12:00:00 AM'}</span>
             </div>
 
+            {/* Persistent Driver Emergency SOS Trigger */}
+            {isDriverSosAllowed && (
+              <button
+                type="button"
+                onClick={() => setSosConfirmOpen(true)}
+                aria-label="Trigger Emergency SOS"
+                title="Trigger Emergency SOS"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  background: '#DC2626',
+                  color: '#FFFFFF',
+                  border: '1px solid #B91C1C',
+                  borderRadius: 999,
+                  padding: '0.38rem 0.85rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.04em',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.35)',
+                  flexShrink: 0,
+                }}
+              >
+                <ShieldAlert size={15} />
+                <span>SOS</span>
+              </button>
+            )}
+
             {/* Active Emergency SOS Alert Pill */}
             {activeAlertCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigate('alerts')}
+                className="header-sos-pill"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -490,12 +707,14 @@ export const AppShell: React.FC<AppShellProps> = ({
                 }}
               >
                 <AlertTriangle size={15} />
-                <span>{activeAlertCount} SOS Alert{activeAlertCount === 1 ? '' : 's'} Active</span>
+                <span className="header-sos-text">{activeAlertCount} SOS Alert{activeAlertCount === 1 ? '' : 's'} Active</span>
+                <span className="header-sos-badge">{activeAlertCount}</span>
               </button>
             )}
 
             {/* Role Badge */}
             <div
+              className="header-role-badge"
               style={{
                 background: roleStyle.bg,
                 color: roleStyle.color,
@@ -512,6 +731,9 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Shield size={13} />
               <span>{roleStyle.label}</span>
             </div>
+
+            {/* Notification Bell Dropdown */}
+            <NotificationBellDropdown onNavigate={onNavigate} />
 
             {/* User Profile Pill */}
             <button
@@ -573,7 +795,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => onNavigate('alerts')}
                 className="btn-danger"
-                style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
+                style={{ height: 'auto', padding: '0.35rem 0.75rem', fontSize: '0.8rem', borderRadius: 8 }}
               >
                 Review SOS Alerts
               </button>
@@ -604,6 +826,58 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Main Content Area */}
         <main className="app-content">{children}</main>
       </div>
+
+      {/* Driver Emergency SOS Confirmation & Feedback Dialogs */}
+      <ConfirmationDialog
+        isOpen={sosConfirmOpen}
+        onClose={() => setSosConfirmOpen(false)}
+        onConfirm={handleConfirmTriggerSos}
+        title="Trigger Emergency SOS"
+        message={
+          'Are you sure you want to trigger an Emergency SOS alert?\n\nThis will immediately notify fleet managers and dispatchers with your current location.'
+        }
+        confirmLabel="TRIGGER SOS"
+        cancelLabel="Cancel"
+        tone="danger"
+        loading={sosTriggering}
+      />
+
+      <ConfirmationDialog
+        isOpen={Boolean(sosFeedback)}
+        onClose={() => setSosFeedback(null)}
+        onConfirm={() => setSosFeedback(null)}
+        title={sosFeedback?.title || 'SOS Status'}
+        message={sosFeedback?.message || ''}
+        confirmLabel="Understood"
+        cancelLabel="Close"
+        tone="primary"
+      />
+
+      {/* Clock-In Gate Modal (Matching Mobile CustomTabBar.tsx) */}
+      <Modal
+        isOpen={showClockInRequiredModal}
+        onClose={() => setShowClockInRequiredModal(false)}
+        title="⏱ Clock In Required"
+        size="sm"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <p style={{ margin: 0, fontSize: '0.92rem', color: '#374151', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+            {'You must clock in before accessing this module.\n\nPlease clock in from the Dashboard to start your shift.'}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setShowClockInRequiredModal(false);
+                onNavigate('dashboard');
+              }}
+            >
+              Go to Dashboard
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };
