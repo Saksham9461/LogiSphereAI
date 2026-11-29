@@ -127,9 +127,13 @@ maintenanceRouter.post('/create', optionalAuth, async (req, res) => {
     return fail(res, 400, `Cannot create maintenance for retired vehicle ${veh.name || vId}`);
   }
 
-  // Prevent maintenance creation from overriding active-trip constraints (Rule 8)
+  const rawStatus = String(req.body.status || 'ACTIVE').toUpperCase();
+  const dbStatus = (rawStatus === 'ACTIVE' || rawStatus === 'IN SHOP') ? 'ACTIVE' : 'COMPLETED';
+
+  // If vehicle is currently on an active trip and enters active maintenance,
+  // mark the active trip(s) as INTERRUPTED (breakdown) instead of blocking maintenance.
   const allTrips = await db.list('trips', orgId ? { organization_id: orgId } : undefined);
-  const activeTrip = (allTrips || []).find((t: any) => {
+  const activeTrips = (allTrips || []).filter((t: any) => {
     const tVId = String(t.vehicleID || t.vehicleid || '').toLowerCase();
     const tStatus = String(t.status || '').toUpperCase();
     return (
@@ -137,12 +141,14 @@ maintenanceRouter.post('/create', optionalAuth, async (req, res) => {
       ACTIVE_TRIP_STATUSES.includes(tStatus)
     );
   });
-  if (vStatus === 'ON_TRIP' || activeTrip) {
-    return fail(res, 400, `Cannot place vehicle ${veh.name || vId} into maintenance: vehicle is currently assigned to active trip ${activeTrip?.tripID || activeTrip?.tripid || ''}`);
-  }
 
-  const rawStatus = String(req.body.status || 'ACTIVE').toUpperCase();
-  const dbStatus = (rawStatus === 'ACTIVE' || rawStatus === 'IN SHOP') ? 'ACTIVE' : 'COMPLETED';
+  if (dbStatus === 'ACTIVE' && activeTrips.length > 0) {
+    for (const activeTrip of activeTrips) {
+      const tId = activeTrip.tripID || activeTrip.tripid || activeTrip.id;
+      const tKey = activeTrip.tripID ? { tripID: tId } : { tripid: tId };
+      await db.update('trips', tKey, { status: 'INTERRUPTED' });
+    }
+  }
 
   // If new maintenance is active, update vehicle status to IN_SHOP immediately
   if (dbStatus === 'ACTIVE') {
@@ -224,8 +230,22 @@ async function handleCompleteMaintenance(req: any, res: any) {
         if (vStatus === 'RETIRED') {
           // Keep as RETIRED
         } else {
-          // Check if vehicle has another active trip
+          // Restore any INTERRUPTED / BREAKDOWN trips for this vehicle back to IN_TRANSIT
           const allTrips = await db.list('trips');
+          for (const t of allTrips || []) {
+            const tVId = String(t.vehicleID || t.vehicleid || '').toLowerCase();
+            const tStatus = String(t.status || '').toUpperCase();
+            const matchesVeh =
+              tVId === String(vId).toLowerCase() || (veh.id && tVId === String(veh.id).toLowerCase());
+            if (matchesVeh && (tStatus === 'INTERRUPTED' || tStatus === 'BREAKDOWN')) {
+              const tId = t.tripID || t.tripid || t.id;
+              const tKey = t.tripID ? { tripID: tId } : { tripid: tId };
+              await db.update('trips', tKey, { status: 'IN_TRANSIT' });
+              t.status = 'IN_TRANSIT';
+            }
+          }
+
+          // Check if vehicle has an active trip (including newly restored ones)
           const hasActiveTrip = (allTrips || []).some((t: any) => {
             const tVId = String(t.vehicleID || t.vehicleid || '').toLowerCase();
             const tStatus = String(t.status || '').toUpperCase();

@@ -5,10 +5,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Truck,
   Plus,
   Search,
-  Filter,
   RefreshCw,
   Edit2,
   Trash2,
@@ -19,6 +17,20 @@ import { fleetService } from '../../services/fleetService';
 import type { Vehicle } from '../../types';
 import { hasPermission, Permission } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
+import { FilterChip, StatusBadge } from '../../components/common';
+
+const STATUS_OPTIONS = ['All', 'Available', 'On Trip', 'In Shop', 'Retired'];
+const VEHICLE_TYPES = ['Van', 'Truck', 'Mini'];
+const TYPE_OPTIONS = ['All', ...VEHICLE_TYPES];
+
+const normalizeStatusLabel = (st?: string) => {
+  const upper = (st || 'AVAILABLE').toUpperCase().trim().replace(/\s+/g, '_');
+  if (upper === 'MAINTENANCE' || upper === 'IN_SHOP') return 'In Shop';
+  if (upper === 'ON_TRIP') return 'On Trip';
+  if (upper === 'RETIRED') return 'Retired';
+  if (upper === 'AVAILABLE') return 'Available';
+  return (st || '').replace(/_/g, ' ').replace(/\w\S*/g, (w) => w.replace(/^\w/, (c) => c.toUpperCase()));
+};
 
 export const VehiclesView: React.FC = () => {
   const { user } = useAuth();
@@ -30,7 +42,8 @@ export const VehiclesView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [typeFilter, setTypeFilter] = useState('All');
 
   // Modal State
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
@@ -47,11 +60,11 @@ export const VehiclesView: React.FC = () => {
   const [acquisitionCost, setAcquisitionCost] = useState('45000');
   const [status, setStatus] = useState('AVAILABLE');
 
-  const fetchVehicles = async () => {
+  const fetchVehicles = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fleetService.getVehicles();
+      const data = await fleetService.getVehicles({ forceRefresh });
       setVehicles(data);
     } catch (err: any) {
       console.error('Failed to load vehicles', err);
@@ -159,29 +172,20 @@ export const VehiclesView: React.FC = () => {
   };
 
   const filteredVehicles = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return vehicles.filter((v) => {
       const matchSearch =
-        (v.name || '').toLowerCase().includes(search.toLowerCase()) ||
-        (v.registrationNumber || v.reg || '').toLowerCase().includes(search.toLowerCase()) ||
-        (v.type || '').toLowerCase().includes(search.toLowerCase());
-      const matchStatus = statusFilter === 'ALL' || v.status === statusFilter;
-      return matchSearch && matchStatus;
+        !q ||
+        (v.name || '').toLowerCase().includes(q) ||
+        (v.registrationNumber || v.reg || '').toLowerCase().includes(q) ||
+        (v.type || '').toLowerCase().includes(q);
+      const matchStatus =
+        statusFilter === 'All' || normalizeStatusLabel(v.status) === statusFilter;
+      const matchType =
+        typeFilter === 'All' || (v.type || '').toLowerCase() === typeFilter.toLowerCase();
+      return matchSearch && matchStatus && matchType;
     });
-  }, [vehicles, search, statusFilter]);
-
-  const getStatusBadge = (st: string) => {
-    switch (st?.toUpperCase()) {
-      case 'AVAILABLE':
-        return <span className="badge badge-success">Available</span>;
-      case 'ON_TRIP':
-        return <span className="badge badge-info">On Trip</span>;
-      case 'IN_SHOP':
-      case 'MAINTENANCE':
-        return <span className="badge badge-danger">In Shop</span>;
-      default:
-        return <span className="badge badge-neutral">{st}</span>;
-    }
-  };
+  }, [vehicles, search, statusFilter, typeFilter]);
 
   return (
     <div>
@@ -196,7 +200,7 @@ export const VehiclesView: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Fleet Vehicle Registry
+            Vehicles
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
             Registered commercial vehicles, live operational statuses, and load capacities.
@@ -206,7 +210,7 @@ export const VehiclesView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={fetchVehicles}
+            onClick={() => fetchVehicles(true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
@@ -237,7 +241,7 @@ export const VehiclesView: React.FC = () => {
             <Search size={16} color="#9CA3AF" style={{ position: 'absolute', left: 12, top: 11 }} />
             <input
               type="text"
-              placeholder="Search by vehicle name, plate number, or type..."
+              placeholder="Search name, model or registration..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               style={{
@@ -251,26 +255,19 @@ export const VehiclesView: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Filter size={15} color="#6B7280" />
-            <select
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <FilterChip
+              label="Status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              style={{
-                padding: '0.5rem 0.75rem',
-                borderRadius: 8,
-                border: '1px solid #D1D5DB',
-                fontSize: '0.875rem',
-                background: '#FFFFFF',
-                outline: 'none',
-              }}
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="AVAILABLE">Available</option>
-              <option value="ON_TRIP">On Trip</option>
-              <option value="IN_SHOP">In Shop</option>
-              <option value="MAINTENANCE">Maintenance</option>
-            </select>
+              options={STATUS_OPTIONS}
+              onChange={setStatusFilter}
+            />
+            <FilterChip
+              label="Type"
+              value={typeFilter}
+              options={TYPE_OPTIONS}
+              onChange={setTypeFilter}
+            />
           </div>
         </div>
       </div>
@@ -296,25 +293,37 @@ export const VehiclesView: React.FC = () => {
                 filteredVehicles.map((v) => (
                   <tr key={v.id || v.vehicleID}>
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                        <div style={{ background: '#FEF3C7', padding: '0.4rem', borderRadius: 6 }}>
-                          <Truck size={16} color="#B45309" />
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 700, color: '#111827' }}>{v.name}</div>
-                        </div>
-                      </div>
+                      <div style={{ fontWeight: 700, color: '#111827' }}>{v.name}</div>
                     </td>
-                    <td className="ops-mono" style={{ fontWeight: 700, color: '#1F2937' }}>
-                      {v.registrationNumber || v.reg || 'N/A'}
+                    <td>
+                      <span
+                        className="ops-mono"
+                        style={{
+                          display: 'inline-block',
+                          padding: '0.25rem 0.55rem',
+                          borderRadius: 6,
+                          background: '#F9FAFB',
+                          border: '1px solid #E5E7EB',
+                          fontWeight: 700,
+                          fontSize: '0.78rem',
+                          color: '#1F2937',
+                          letterSpacing: '0.02em',
+                        }}
+                      >
+                        {v.registrationNumber || v.reg || 'N/A'}
+                      </span>
                     </td>
                     <td>
                       <span className="badge badge-neutral">{v.type || 'TRUCK'}</span>
                     </td>
-                    <td>{(v.maxLoadCapacity || v.capacity || 0).toLocaleString()} kg</td>
-                    <td className="ops-mono">{(v.odometer || 0).toLocaleString()} km</td>
-                    <td>₹{(v.acquisitionCost || v.cost || 0).toLocaleString()}</td>
-                    <td>{getStatusBadge(v.status)}</td>
+                    <td>{Number(v.maxLoadCapacity || v.capacity || 0).toLocaleString('en-IN')} kg</td>
+                    <td className="ops-mono">{Number(v.odometer || 0).toLocaleString('en-IN')} km</td>
+                    <td>₹{Number(v.acquisitionCost || v.cost || 0).toLocaleString('en-IN')}</td>
+                    <td>
+                      <StatusBadge
+                        status={v.status?.toUpperCase() === 'MAINTENANCE' ? 'IN_SHOP' : (v.status || 'AVAILABLE')}
+                      />
+                    </td>
                     {(canUpdate || canDelete) && (
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '0.35rem' }}>

@@ -58,7 +58,7 @@ export const AnalyticsView: React.FC = () => {
     setError(null);
 
     try {
-      const res: any = await dashboardService.getAnalytics();
+      const res: any = await dashboardService.getAnalytics({ forceRefresh: isRefresh });
       const rawKpis = res.kpis || res.data?.kpis || {};
 
       const fuelEfficiency = Number(rawKpis.fuelEfficiency ?? 0);
@@ -165,8 +165,8 @@ export const AnalyticsView: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <TrendingUp size={24} color="#F59E0B" />
-            <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-              Fleet Analytics & KPI Intelligence
+            <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0, letterSpacing: '-0.02em' }}>
+              Analytics
             </h1>
           </div>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
@@ -217,28 +217,26 @@ export const AnalyticsView: React.FC = () => {
       ) : (
         <>
           {/* KPI Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="kpi-grid" style={{ marginBottom: '0.75rem' }}>
             {kpis.map((kpi, idx) => {
               const IconComp = kpi.icon;
               return (
                 <div
                   key={idx}
+                  className="kpi-card"
                   style={{
-                    background: '#FFFFFF',
-                    border: '1px solid #E5E7EB',
                     borderLeft: `4px solid ${kpi.accent}`,
-                    borderRadius: 10,
+                    borderRadius: 12,
                     padding: '1.15rem 1.25rem',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                    <span className="kpi-label" style={{ marginBottom: 0 }}>
                       {kpi.label}
                     </span>
                     <IconComp size={16} color={kpi.accent} />
                   </div>
-                  <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#111827', letterSpacing: '-0.02em' }}>
+                  <div className="kpi-value" style={{ letterSpacing: '-0.02em' }}>
                     {kpi.value}
                   </div>
                 </div>
@@ -246,8 +244,8 @@ export const AnalyticsView: React.FC = () => {
             })}
           </div>
 
-          <div style={{ fontSize: '0.75rem', color: '#6B7280', marginBottom: '1.75rem', fontStyle: 'italic', paddingLeft: '0.25rem' }}>
-            ROI Formula = (Revenue - (Maintenance + Fuel)) / Acquisition Cost
+          <div style={{ fontSize: '0.75rem', color: '#6B7280', marginBottom: '1.5rem', fontStyle: 'italic', paddingLeft: '0.25rem' }}>
+            ROI = (Revenue - (Maintenance + Fuel)) / Acquisition Cost
           </div>
 
           {/* Section: Monthly Revenue Chart */}
@@ -259,7 +257,7 @@ export const AnalyticsView: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ padding: '1rem 0' }}>
+            <div style={{ padding: '1rem 0', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <div
                 style={{
                   display: 'flex',
@@ -269,6 +267,7 @@ export const AnalyticsView: React.FC = () => {
                   gap: '1rem',
                   padding: '1rem 0.5rem 0 0.5rem',
                   borderBottom: '1px solid #E5E7EB',
+                  minWidth: 320,
                 }}
               >
                 {monthlyRevenue.map((item, idx) => {
@@ -328,7 +327,8 @@ export const AnalyticsView: React.FC = () => {
           <div className="app-card">
             <div className="app-card-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
               <div className="app-card-title">
-                <span>Top Expenditure Fleet Vehicles</span>
+                <Fuel size={18} color="#F59E0B" />
+                <span>Top Costliest Vehicles</span>
               </div>
 
               {/* Vehicle Search Input */}

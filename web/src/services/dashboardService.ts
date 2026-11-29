@@ -4,6 +4,7 @@
 // ==============================================================================
 
 import { apiClient } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
 import type { Trip } from '../types';
 
 export interface ManagerDashboardSummary {
@@ -57,17 +58,29 @@ export const dashboardService = {
    * Fetch role-aware operational dashboard summary
    * GET /api/dashboard/summary
    */
-  async getSummary(): Promise<DashboardSummary> {
-    const res = await apiClient.get<DashboardSummary>('/api/dashboard/summary');
-    return res.data;
+  async getSummary(options?: { forceRefresh?: boolean }): Promise<DashboardSummary> {
+    return operationalCache.getOrFetch(
+      'dashboard:summary',
+      async () => {
+        const res = await apiClient.get<DashboardSummary>('/api/dashboard/summary');
+        return res.data;
+      },
+      { ttlMs: 30000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   /**
    * Fetch financial & operational fleet analytics
    * GET /api/analytics
    */
-  async getAnalytics(): Promise<FleetAnalyticsData> {
-    const res = await apiClient.get<FleetAnalyticsData>('/api/analytics');
-    return res.data;
+  async getAnalytics(options?: { forceRefresh?: boolean }): Promise<FleetAnalyticsData> {
+    return operationalCache.getOrFetch(
+      'analytics:overview',
+      async () => {
+        const res = await apiClient.get<FleetAnalyticsData>('/api/analytics');
+        return res.data;
+      },
+      { ttlMs: 30000, forceRefresh: options?.forceRefresh }
+    );
   },
 };

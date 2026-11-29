@@ -1,6 +1,6 @@
 // ==============================================================================
 // LogiSphere AI — Real-time Team Communications (Internal Chat)
-// Direct messaging, user roster, unread counters, and WebSocket stream
+// Direct messaging, user roster, unread counters, typing, and WebSocket stream
 // Backed by /api/chat and /ws/chat
 // ==============================================================================
 
@@ -29,9 +29,22 @@ export const ChatView: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [search, setSearch] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [typingStates, setTypingStates] = useState<Record<string, boolean>>({});
 
   // Scoped container ref to prevent whole-page scrolling
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const selectedUserRef = useRef<ChatUser | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    selectedUserRef.current = selectedUser;
+  }, [selectedUser]);
 
   // Auto-scroll ONLY the chat messages container (never scrolls the browser window)
   const scrollToBottom = () => {
@@ -42,9 +55,9 @@ export const ChatView: React.FC = () => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages]);
+  }, [messages, typingStates, activeConversationId]);
 
-  // Initial load
+  // Initial load & WebSocket subscription
   useEffect(() => {
     const initChat = async () => {
       setLoading(true);
@@ -53,13 +66,20 @@ export const ChatView: React.FC = () => {
           chatService.getUsers(),
           chatService.getConversations(),
         ]);
-        // Filter out self from user roster
         const currentId = user?.id || user?.userId;
         const otherUsers = uList.filter((u) => u.id !== currentId);
         setUsers(otherUsers);
         setConversations(cList);
 
-        if (otherUsers.length > 0 && !selectedUser) {
+        setOnlineUserIds((prev) => {
+          const next = new Set(prev);
+          otherUsers.forEach((u) => {
+            if (u.isOnline) next.add(u.id);
+          });
+          return next;
+        });
+
+        if (otherUsers.length > 0 && !selectedUserRef.current) {
           handleSelectUser(otherUsers[0], cList);
         }
       } catch (err) {
@@ -71,19 +91,94 @@ export const ChatView: React.FC = () => {
 
     initChat();
 
-    // Connect WebSocket
     const cleanupWs = chatService.connectChatWs({
       onConnected: () => setWsConnected(true),
       onDisconnected: () => setWsConnected(false),
+      onAuthSuccess: (data) => {
+        if (Array.isArray(data?.onlineUsers)) {
+          setOnlineUserIds(new Set(data.onlineUsers.map(String)));
+        }
+      },
+      onUserStatus: (data) => {
+        if (!data?.userId) return;
+        const uid = String(data.userId);
+        setOnlineUserIds((prev) => {
+          const next = new Set(prev);
+          if (data.status === 'ONLINE') next.add(uid);
+          else next.delete(uid);
+          return next;
+        });
+      },
+      onTyping: (data) => {
+        if (!data?.conversationId) return;
+        setTypingStates((prev) => ({
+          ...prev,
+          [String(data.conversationId)]: Boolean(data.isTyping),
+        }));
+      },
+      onDelivered: (data) => {
+        if (!data?.messageId) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === data.messageId
+              ? { ...m, status: m.status === 'READ' ? 'READ' : 'DELIVERED', deliveredAt: data.deliveredAt || m.deliveredAt }
+              : m
+          )
+        );
+      },
+      onRead: (data) => {
+        if (!data?.conversationId) return;
+        if (activeConversationIdRef.current === data.conversationId) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              !data.messageIds || data.messageIds.length === 0 || data.messageIds.includes(m.id)
+                ? { ...m, status: 'READ', readAt: data.readAt || m.readAt || new Date().toISOString() }
+                : m
+            )
+          );
+        }
+        setConversations((prev) =>
+          prev.map((c) => (c.id === data.conversationId ? { ...c, unreadCount: 0 } : c))
+        );
+      },
       onMessageReceived: (msg) => {
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev;
-          return [...prev, msg];
+        const currentId = user?.id || user?.userId;
+        const isMe = msg.senderId === currentId;
+        const isCurrentOpen = activeConversationIdRef.current === msg.conversationId;
+
+        if (isCurrentOpen) {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === msg.id)) return prev;
+            return [...prev, msg];
+          });
+          if (!isMe && msg.conversationId) {
+            chatService.markRead(msg.conversationId);
+          }
+        }
+
+        setConversations((prev) => {
+          const idx = prev.findIndex((c) => c.id === msg.conversationId);
+          if (idx === -1) return prev;
+          const target = prev[idx];
+          const updated: ConversationSummary = {
+            ...target,
+            lastMessage: {
+              id: msg.id,
+              message: msg.message,
+              senderId: msg.senderId,
+              receiverId: msg.receiverId,
+              createdAt: msg.createdAt,
+            },
+            unreadCount: isCurrentOpen || isMe ? 0 : (target.unreadCount || 0) + 1,
+            updatedAt: msg.createdAt,
+          };
+          return [updated, ...prev.filter((_, i) => i !== idx)];
         });
       },
     });
 
     return () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (cleanupWs) cleanupWs();
     };
   }, []);
@@ -91,7 +186,6 @@ export const ChatView: React.FC = () => {
   const handleSelectUser = async (targetUser: ChatUser, convList = conversations) => {
     setSelectedUser(targetUser);
     try {
-      // Find existing conversation or get/create from backend to ensure conversationId is resolved
       const existingConv = convList.find((c) => c.participant?.id === targetUser.id);
       let convId = existingConv?.id;
 
@@ -101,6 +195,10 @@ export const ChatView: React.FC = () => {
 
       if (convId) {
         setActiveConversationId(convId);
+        // Optimistically clear unread badge
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+        );
         const msgList = await chatService.getMessages(convId);
         setMessages(msgList);
         await chatService.markRead(convId);
@@ -113,15 +211,35 @@ export const ChatView: React.FC = () => {
     }
   };
 
+  const handleInputChange = (val: string) => {
+    setInputMessage(val);
+    if (activeConversationId && selectedUser) {
+      chatService.sendTypingIndicator(activeConversationId, selectedUser.id, true);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        if (activeConversationIdRef.current && selectedUserRef.current) {
+          chatService.sendTypingIndicator(activeConversationIdRef.current, selectedUserRef.current.id, false);
+        }
+      }, 2000);
+    }
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() || !selectedUser || sending) return;
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (activeConversationId) {
+      chatService.sendTypingIndicator(activeConversationId, selectedUser.id, false);
+    }
 
     const text = inputMessage.trim();
     setInputMessage('');
     setSending(true);
 
-    // Optimistic UI message
     const tempId = `temp-${Date.now()}`;
     const currentId = user?.id || user?.userId || '';
     const optimisticMsg: ChatMessage = {
@@ -137,7 +255,6 @@ export const ChatView: React.FC = () => {
     setMessages((prev) => [...prev, optimisticMsg]);
 
     try {
-      // Calls backend POST /api/chat/conversations/:conversationId/messages
       const sentMsg = await chatService.sendMessage(
         activeConversationId || selectedUser.id,
         text,
@@ -151,6 +268,23 @@ export const ChatView: React.FC = () => {
         if (!activeConversationId && sentMsg.conversationId) {
           setActiveConversationId(sentMsg.conversationId);
         }
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === (sentMsg.conversationId || activeConversationId)
+              ? {
+                  ...c,
+                  lastMessage: {
+                    id: sentMsg.id,
+                    message: sentMsg.message,
+                    senderId: sentMsg.senderId,
+                    receiverId: sentMsg.receiverId,
+                    createdAt: sentMsg.createdAt,
+                  },
+                  updatedAt: sentMsg.createdAt,
+                }
+              : c
+          )
+        );
       }
     } catch (err) {
       console.error('Failed to send message', err);
@@ -164,6 +298,21 @@ export const ChatView: React.FC = () => {
     (u.role || '').toLowerCase().includes(search.toLowerCase())
   );
 
+  const isSelectedOnline = selectedUser
+    ? onlineUserIds.has(selectedUser.id) || Boolean(selectedUser.isOnline)
+    : false;
+  const isSelectedTyping = activeConversationId ? Boolean(typingStates[activeConversationId]) : false;
+
+  const renderDeliveryStatus = (status: ChatMessage['status']) => {
+    if (status === 'READ') {
+      return <CheckCheck size={13} color="#F59E0B" />;
+    }
+    if (status === 'DELIVERED') {
+      return <CheckCheck size={13} color="#9CA3AF" />;
+    }
+    return <Check size={13} color="#9CA3AF" />;
+  };
+
   return (
     <div>
       {/* Full-Screen Loader matching App/ while data is loading */}
@@ -174,13 +323,13 @@ export const ChatView: React.FC = () => {
       />
 
       {/* Top Action Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <div className="chat-header-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Fleet Team Communications
+            Chat
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
-            Instant coordination between dispatchers, drivers, and operations managers.
+            Real-time team messaging • Messages auto-expire after 24 hours.
           </p>
         </div>
 
@@ -189,27 +338,26 @@ export const ChatView: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '0.45rem',
-            background: wsConnected ? '#D1FAE5' : '#F3F4F6',
-            color: wsConnected ? '#065F46' : '#6B7280',
-            padding: '0.35rem 0.75rem',
+            background: wsConnected ? '#D1FAE5' : '#FEF3C7',
+            color: wsConnected ? '#065F46' : '#B45309',
+            padding: '0.35rem 0.85rem',
             borderRadius: 999,
-            fontSize: '0.78rem',
-            fontWeight: 700,
-            border: `1px solid ${wsConnected ? '#A7F3D0' : '#E5E7EB'}`,
+            fontSize: '0.75rem',
+            fontWeight: 800,
+            letterSpacing: '0.04em',
+            border: `1px solid ${wsConnected ? '#A7F3D0' : '#FDE68A'}`,
           }}
         >
           <Radio size={14} className={wsConnected ? 'animate-pulse' : ''} />
-          <span>{wsConnected ? 'Real-Time Connected' : 'Connecting Chat...'}</span>
+          <span>{wsConnected ? 'LIVE' : 'CONNECTING'}</span>
         </div>
       </div>
 
       {/* Main Split Chat Layout */}
       <div
-        className="app-card"
+        className="app-card chat-two-col-grid"
         style={{
           padding: 0,
-          display: 'grid',
-          gridTemplateColumns: 'minmax(280px, 340px) 1fr',
           height: 'calc(100vh - 220px)',
           minHeight: 520,
           maxHeight: 'calc(100vh - 180px)',
@@ -221,6 +369,7 @@ export const ChatView: React.FC = () => {
       >
         {/* Left Column: Team Directory */}
         <div
+          className="chat-roster-column"
           style={{
             borderRight: '1px solid #E5E7EB',
             display: 'flex',
@@ -233,6 +382,7 @@ export const ChatView: React.FC = () => {
         >
           {/* Search Directory */}
           <div
+            className="chat-roster-search"
             style={{
               padding: '0.75rem 1rem',
               borderBottom: '1px solid #E5E7EB',
@@ -271,6 +421,13 @@ export const ChatView: React.FC = () => {
             {filteredUsers.length > 0 ? (
               filteredUsers.map((u) => {
                 const isSelected = u.id === selectedUser?.id;
+                const conv = conversations.find((c) => c.participant?.id === u.id);
+                const unreadCount = conv?.unreadCount || 0;
+                const isOnline = onlineUserIds.has(u.id) || Boolean(u.isOnline);
+                const lastTime = conv?.lastMessage?.createdAt
+                  ? new Date(conv.lastMessage.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                  : null;
+
                 return (
                   <div
                     key={u.id}
@@ -289,8 +446,8 @@ export const ChatView: React.FC = () => {
                     <div style={{ position: 'relative', flexShrink: 0 }}>
                       <div
                         style={{
-                          width: 38,
-                          height: 38,
+                          width: 40,
+                          height: 40,
                           borderRadius: '50%',
                           background: isSelected ? '#F59E0B' : '#E5E7EB',
                           color: isSelected ? '#FFFFFF' : '#374151',
@@ -311,18 +468,44 @@ export const ChatView: React.FC = () => {
                           width: 10,
                           height: 10,
                           borderRadius: '50%',
-                          background: u.isOnline ? '#10B981' : '#9CA3AF',
+                          background: isOnline ? '#10B981' : '#9CA3AF',
                           border: '2px solid #FFFFFF',
                         }}
                       />
                     </div>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {u.name}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.875rem', color: isSelected ? '#92400E' : '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {u.name}
+                        </div>
+                        {lastTime && (
+                          <span style={{ fontSize: '0.68rem', color: '#9CA3AF', flexShrink: 0 }}>
+                            {lastTime}
+                          </span>
+                        )}
                       </div>
-                      <div style={{ fontSize: '0.72rem', color: '#6B7280', textTransform: 'capitalize' }}>
-                        {u.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', marginTop: 2 }}>
+                        <div style={{ fontSize: '0.74rem', color: isSelected ? '#B45309' : '#6B7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {conv?.lastMessage?.message || u.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                        </div>
+                        {unreadCount > 0 && (
+                          <span
+                            style={{
+                              background: '#F59E0B',
+                              color: '#FFFFFF',
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              borderRadius: 999,
+                              padding: '0.1rem 0.45rem',
+                              minWidth: 18,
+                              textAlign: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -339,6 +522,7 @@ export const ChatView: React.FC = () => {
         {/* Right Column: Chat History & Input */}
         {selectedUser ? (
           <div
+            className="chat-conversation-column"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -350,6 +534,7 @@ export const ChatView: React.FC = () => {
           >
             {/* Conversation Header */}
             <div
+              className="chat-conv-header"
               style={{
                 height: 60,
                 boxSizing: 'border-box',
@@ -362,34 +547,49 @@ export const ChatView: React.FC = () => {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
-                <div
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: '50%',
-                    background: '#FEF3C7',
-                    border: '1px solid #FDE68A',
-                    color: '#B45309',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    flexShrink: 0,
-                  }}
-                >
-                  {selectedUser.name ? selectedUser.name.slice(0, 2).toUpperCase() : 'US'}
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                  <div
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: '50%',
+                      background: '#FEF3C7',
+                      border: '1px solid #FDE68A',
+                      color: '#B45309',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    {selectedUser.name ? selectedUser.name.slice(0, 2).toUpperCase() : 'US'}
+                  </div>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      right: 0,
+                      width: 10,
+                      height: 10,
+                      borderRadius: '50%',
+                      background: isSelectedOnline ? '#10B981' : '#9CA3AF',
+                      border: '2px solid #FFFFFF',
+                    }}
+                  />
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#111827', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {selectedUser.name}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: selectedUser.isOnline ? '#059669' : '#6B7280', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: selectedUser.isOnline ? '#10B981' : '#9CA3AF' }} />
-                    <span>{selectedUser.isOnline ? 'Online now' : 'Offline'}</span>
-                    <span>&bull;</span>
-                    <span style={{ textTransform: 'capitalize' }}>
-                      {selectedUser.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                  <div style={{ fontSize: '0.72rem', color: isSelectedTyping ? '#D97706' : isSelectedOnline ? '#059669' : '#6B7280', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: isSelectedOnline ? '#10B981' : '#9CA3AF' }} />
+                    <span>
+                      {isSelectedTyping
+                        ? 'typing...'
+                        : isSelectedOnline
+                          ? 'Online'
+                          : 'Offline • 24h Message Policy Active'}
                     </span>
                   </div>
                 </div>
@@ -399,6 +599,7 @@ export const ChatView: React.FC = () => {
             {/* Message Thread Scroll Area */}
             <div
               ref={messagesContainerRef}
+              className="chat-conv-thread"
               style={{
                 flex: 1,
                 minHeight: 0,
@@ -423,26 +624,30 @@ export const ChatView: React.FC = () => {
                         alignItems: isMine ? 'flex-end' : 'flex-start',
                       }}
                     >
+                      {!isMine && (
+                        <span style={{ fontSize: '0.7rem', color: '#6B7280', fontWeight: 600, marginBottom: 3, marginLeft: 4 }}>
+                          {selectedUser.name}
+                        </span>
+                      )}
                       <div
                         style={{
-                          maxWidth: '70%',
+                          maxWidth: '72%',
                           padding: '0.65rem 0.95rem',
-                          borderRadius: 12,
+                          borderRadius: isMine ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                           background: isMine ? '#F59E0B' : '#F3F4F6',
                           color: isMine ? '#FFFFFF' : '#111827',
+                          border: isMine ? 'none' : '1px solid #E5E7EB',
                           fontSize: '0.875rem',
-                          lineHeight: 1.4,
+                          lineHeight: 1.45,
                           boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
                         }}
                       >
                         {m.message}
                       </div>
 
-                      <div style={{ fontSize: '0.68rem', color: '#9CA3AF', marginTop: 3, display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <div style={{ fontSize: '0.68rem', color: '#9CA3AF', marginTop: 3, display: 'flex', alignItems: 'center', gap: 4, marginInline: 4 }}>
                         <span>{new Date(m.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</span>
-                        {isMine && (
-                          m.status === 'READ' ? <CheckCheck size={12} color="#10B981" /> : <Check size={12} />
-                        )}
+                        {isMine && renderDeliveryStatus(m.status)}
                       </div>
                     </div>
                   );
@@ -454,9 +659,17 @@ export const ChatView: React.FC = () => {
               )}
             </div>
 
+            {/* Typing Indicator Bar */}
+            {isSelectedTyping && (
+              <div style={{ padding: '0.35rem 1.25rem', fontSize: '0.75rem', color: '#D97706', fontStyle: 'italic', background: '#FFFBEB', borderTop: '1px solid #FEF3C7' }}>
+                {selectedUser.name} is typing...
+              </div>
+            )}
+
             {/* Input Bar — Pinned with flexShrink: 0 and boxSizing */}
             <form
               onSubmit={handleSendMessage}
+              className="chat-conv-form"
               style={{
                 padding: '0.75rem 1.25rem',
                 borderTop: '1px solid #E5E7EB',
@@ -470,9 +683,9 @@ export const ChatView: React.FC = () => {
             >
               <input
                 type="text"
-                placeholder={`Message ${selectedUser.name}...`}
+                placeholder={`Type a message to ${selectedUser.name}...`}
                 value={inputMessage}
-                onChange={(e) => setInputMessage(e.target.value)}
+                onChange={(e) => handleInputChange(e.target.value)}
                 style={{
                   flex: 1,
                   height: 42,
@@ -504,7 +717,7 @@ export const ChatView: React.FC = () => {
             </form>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6B7280', fontSize: '0.875rem' }}>
+          <div className="chat-conversation-column" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6B7280', fontSize: '0.875rem', padding: '2rem' }}>
             Select a team member to open chat.
           </div>
         )}
