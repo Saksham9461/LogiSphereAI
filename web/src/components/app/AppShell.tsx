@@ -19,7 +19,6 @@ import {
   Sparkles,
   Leaf,
   TrendingUp,
-  LogOut,
   Menu,
   X,
   Building2,
@@ -31,7 +30,6 @@ import { useAuth } from '../../stores/authStore';
 import { CanonicalRole, getNavItemsForRole, normalizeRole } from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
 import { chatService } from '../../services/chatService';
-import { notificationStore } from '../../stores/notificationStore';
 import { NotificationBellDropdown } from '../notifications/NotificationBellDropdown';
 
 // Icon map for dynamic navigation
@@ -62,10 +60,9 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({
   currentRoute,
   onNavigate,
-  onSignOut,
   children,
 }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
@@ -103,6 +100,52 @@ export const AppShell: React.FC<AppShellProps> = ({
     }
   }, [mobileOpen]);
 
+  // Global observer to lock background body scroll and dismiss modal when clicking backdrop
+  useEffect(() => {
+    const checkModalState = () => {
+      const hasModal = !!document.querySelector('.modal-overlay, .admin-modal-overlay');
+      if (hasModal) {
+        document.documentElement.classList.add('modal-open');
+        document.body.classList.add('modal-open');
+      } else {
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      checkModalState();
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    checkModalState();
+
+    const handleGlobalOverlayClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target &&
+        (target.classList.contains('modal-overlay') || target.classList.contains('admin-modal-overlay'))
+      ) {
+        // Find close or cancel button inside the modal and trigger click
+        const closeBtn = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="Close"], button.admin-modal-close, button.btn-secondary, button:has(svg)'
+        );
+        if (closeBtn) {
+          closeBtn.click();
+        }
+      }
+    };
+
+    document.addEventListener('click', handleGlobalOverlayClick);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('click', handleGlobalOverlayClick);
+      document.documentElement.classList.remove('modal-open');
+      document.body.classList.remove('modal-open');
+    };
+  }, []);
+
   // Derive allowed navigation items from RBAC
   const navItems = getNavItemsForRole(user?.role);
   const canonicalRole = normalizeRole(user?.role);
@@ -131,17 +174,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     const fetchCounts = async () => {
       try {
         const count = await alertService.getActiveCount();
-        setActiveAlertCount((prev) => {
-          if (prev >= 0 && count > prev) {
-            notificationStore.pushNotification({
-              type: 'ALERT',
-              title: 'Emergency Distress Signal Broadcast',
-              message: `${count} active emergency distress signal${count === 1 ? '' : 's'} reported on fleet monitoring stream.`,
-              routeTarget: 'alerts',
-            });
-          }
-          return count;
-        });
+        setActiveAlertCount(count);
       } catch {
         // Fallback gracefully
       }
@@ -213,16 +246,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     : 'US';
 
   const orgName = user?.organizationName || 'LogiSphere Fleet Operations';
-
-  const handleSignOut = async () => {
-    if (onSignOut) {
-      onSignOut();
-    } else {
-      await logout();
-      window.location.hash = '#/home';
-      onNavigate('home');
-    }
-  };
 
   return (
     <div className="app-layout">
@@ -422,22 +445,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="btn-secondary"
-            style={{
-              width: '100%',
-              justifyContent: 'center',
-              fontSize: '0.8rem',
-              padding: desktopCollapsed && !isMobile ? '0.45rem 0' : '0.45rem',
-            }}
-            title="Sign Out"
-          >
-            <LogOut size={15} style={{ flexShrink: 0 }} />
-            <span className="sidebar-full-only">Sign Out</span>
-          </button>
         </div>
       </aside>
 

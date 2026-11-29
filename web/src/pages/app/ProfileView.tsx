@@ -11,12 +11,26 @@ import {
   Lock,
   CheckCircle2,
   Phone,
+  LogOut,
 } from 'lucide-react';
 import { useAuth } from '../../stores/authStore';
 import { FullScreenLoader } from '../../components/Loader';
 
-export const ProfileView: React.FC = () => {
-  const { user, changePassword } = useAuth();
+interface ProfileViewProps {
+  onSignOut?: () => void;
+}
+
+export const ProfileView: React.FC<ProfileViewProps> = ({ onSignOut }) => {
+  const { user, changePassword, logout } = useAuth();
+
+  const handleSignOut = async () => {
+    if (onSignOut) {
+      onSignOut();
+    } else {
+      await logout();
+      window.location.hash = '#/home';
+    }
+  };
 
   // Change Password state
   const [oldPassword, setOldPassword] = useState('');
@@ -149,6 +163,35 @@ export const ProfileView: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* Dedicated Sign Out Section */}
+          <div style={{ marginTop: 'auto', paddingTop: '1.5rem', borderTop: '1px solid #F3F4F6' }}>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="btn-secondary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                color: '#DC2626',
+                borderColor: '#FCA5A5',
+                background: '#FEF2F2',
+                fontWeight: 700,
+                fontSize: '0.875rem',
+                padding: '0.65rem 1rem',
+                borderRadius: 8,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+              title="Sign Out of LogiSphere AI Account"
+            >
+              <LogOut size={16} />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
 

@@ -505,6 +505,12 @@ body.sidebar-open {
 }
 
 /* Modals */
+html.modal-open,
+body.modal-open {
+  overflow: hidden !important;
+  touch-action: none;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;

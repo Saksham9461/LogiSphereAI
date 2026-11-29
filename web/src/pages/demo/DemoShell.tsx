@@ -18,7 +18,6 @@ import {
   Sparkles,
   Leaf,
   TrendingUp,
-  LogOut,
   Menu,
   X,
   Building2,
@@ -101,6 +100,51 @@ export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome 
     }
   }, [mobileOpen]);
 
+  // Global observer to lock background body scroll and dismiss modal when clicking backdrop
+  useEffect(() => {
+    const checkModalState = () => {
+      const hasModal = !!document.querySelector('.modal-overlay, .admin-modal-overlay');
+      if (hasModal) {
+        document.documentElement.classList.add('modal-open');
+        document.body.classList.add('modal-open');
+      } else {
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      checkModalState();
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    checkModalState();
+
+    const handleGlobalOverlayClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target &&
+        (target.classList.contains('modal-overlay') || target.classList.contains('admin-modal-overlay'))
+      ) {
+        const closeBtn = target.querySelector<HTMLButtonElement>(
+          'button[aria-label="Close"], button.admin-modal-close, button.btn-secondary, button:has(svg)'
+        );
+        if (closeBtn) {
+          closeBtn.click();
+        }
+      }
+    };
+
+    document.addEventListener('click', handleGlobalOverlayClick);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('click', handleGlobalOverlayClick);
+      document.documentElement.classList.remove('modal-open');
+      document.body.classList.remove('modal-open');
+    };
+  }, []);
+
   // Live operational clock (strictly 12-hour format: hh:mm:ss AM/PM)
   useEffect(() => {
     const update = () => {
@@ -149,7 +193,7 @@ export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome 
       case 'carbon': return <DemoCarbonScreen key="carbon" />;
       case 'ai': return <DemoAIAssistantScreen key="ai" onNavigate={setCurrentRoute} />;
       case 'chat': return <DemoChatScreen key="chat" />;
-      case 'profile': return <DemoProfileScreen key="profile" />;
+      case 'profile': return <DemoProfileScreen key="profile" onSignOut={() => { onSignOut(); onNavigateHome(); }} />;
       default: return <DemoDashboardScreen key="dashboard-default" onNavigate={setCurrentRoute} />;
     }
   };
@@ -351,21 +395,6 @@ export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome 
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => { onSignOut(); onNavigateHome(); }}
-            className="btn-secondary"
-            style={{
-              width: '100%',
-              justifyContent: 'center',
-              fontSize: '0.8rem',
-              padding: desktopCollapsed && !isMobile ? '0.45rem 0' : '0.45rem',
-            }}
-          >
-            <LogOut size={16} />
-            <span className="sidebar-full-only">Exit Demo</span>
-          </button>
         </div>
       </aside>
 

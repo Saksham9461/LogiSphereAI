@@ -37,7 +37,7 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
         position: 'fixed',
         top: '1rem',
         right: '1.25rem',
-        zIndex: 99999,
+        zIndex: 999999,
         maxWidth: 440,
         width: 'calc(100% - 2.5rem)',
         animation: 'logisphere-slide-down 0.3s cubic-bezier(0.16, 1, 0.3, 1)',

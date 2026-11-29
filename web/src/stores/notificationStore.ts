@@ -77,49 +77,15 @@ function playNotificationChime(type: NotificationType) {
   }
 }
 
-export const INITIAL_DEMO_NOTIFICATIONS: InAppNotification[] = [
-  {
-    id: 'notif-sos-active',
-    type: 'ALERT',
-    title: 'Emergency Distress Signal Broadcast',
-    message: 'Engine overheating warning — vehicle stopped on highway shoulder.',
-    driverName: 'Marcus Vance',
-    vehiclePlate: 'TRUCK-11',
-    timestamp: new Date().toISOString(),
-    routeTarget: 'alerts',
-    alertId: 'alert-00',
-    read: false,
-  },
-  {
-    id: 'notif-chat-latest',
-    type: 'CHAT',
-    title: 'Team Dispatch Message',
-    message: 'Manager, reached 60% of route. ETA still on track for Surat.',
-    senderName: 'Raj Patel',
-    timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    routeTarget: 'chat',
-    conversationId: 'conv-raj-patel',
-    read: false,
-  },
-];
-
 class NotificationStore {
   private state: NotificationState = {
-    notifications: [...INITIAL_DEMO_NOTIFICATIONS],
-    activeBanner: INITIAL_DEMO_NOTIFICATIONS[0],
-    unreadCount: INITIAL_DEMO_NOTIFICATIONS.length,
+    notifications: [],
+    activeBanner: null,
+    unreadCount: 0,
   };
 
   private listeners: Set<(state: NotificationState) => void> = new Set();
   private bannerTimer: any = null;
-
-  constructor() {
-    if (typeof window !== 'undefined') {
-      this.bannerTimer = setTimeout(() => {
-        this.dismissBanner();
-      }, 7000);
-    }
-  }
 
   public getState(): NotificationState {
     return this.state;
@@ -136,8 +102,32 @@ class NotificationStore {
 
   /**
    * Pushes a new incoming notification (from WebSocket or user action)
+   * Deduplicates by alertId, conversationId/timestamp, or identical content within 5 seconds.
    */
   public pushNotification(item: Omit<InAppNotification, 'id' | 'timestamp' | 'read'> & { id?: string }) {
+    // 1. Prevent duplicate alerts or messages arriving via simultaneous REST response + WebSocket broadcast
+    const isDuplicate = this.state.notifications.some((n) => {
+      if (item.alertId && n.alertId && item.alertId === n.alertId) {
+        return true;
+      }
+      if (item.id && n.id && item.id === n.id) {
+        return true;
+      }
+      // Content + Type duplication within 5-second window
+      if (
+        n.type === item.type &&
+        n.message === item.message &&
+        Math.abs(Date.now() - new Date(n.timestamp).getTime()) < 5000
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (isDuplicate) {
+      return;
+    }
+
     const id = item.id || `notif-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
     const notification: InAppNotification = {
       ...item,

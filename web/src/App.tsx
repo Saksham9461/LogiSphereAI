@@ -132,7 +132,7 @@ export function App() {
           type: 'ALERT',
           title: 'Emergency Distress Signal Broadcast',
           message: data?.message || 'Driver distress signal requires immediate dispatcher acknowledgment.',
-          driverName: data?.driverName ? `Driver: ${data.driverName}` : 'Driver Distress Signal',
+          driverName: data?.driverName || data?.driver_name || 'Driver Distress Signal',
           vehiclePlate: data?.vehicleId || undefined,
           routeTarget: 'alerts',
           alertId: data?.id,
@@ -377,7 +377,7 @@ export function App() {
                 {route === 'chat' && <ChatView />}
                 {route === 'ai' && <AIAssistantView onNavigate={handleNavigate} />}
                 {route === 'carbon' && <CarbonView />}
-                {route === 'profile' && <ProfileView />}
+                {route === 'profile' && <ProfileView onSignOut={handleSignOut} />}
                 {route === 'analytics' && <AnalyticsView />}
               </>
             )}

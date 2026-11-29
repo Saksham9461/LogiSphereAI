@@ -30,6 +30,8 @@ export const tripService = {
       source: t.source || 'Depot',
       destination: t.destination || 'Delivery Terminal',
       cargoWeight: t.cargoWeight || t.weight || '1,000 kg',
+      dispatchDate: t.dispatchDate || t.date || (t.createdAt || t.created_at ? String(t.createdAt || t.created_at).split('T')[0] : undefined),
+      date: t.dispatchDate || t.date || (t.createdAt || t.created_at ? String(t.createdAt || t.created_at).split('T')[0] : undefined),
       status: t.status || 'PENDING_APPROVAL',
       progressPercent: Number(t.progressPercent ?? (t.status === 'DELIVERED' ? 100 : t.status === 'IN_TRANSIT' ? 50 : 0)),
       plannedDistance: t.plannedDistance || '45 km',
@@ -45,6 +47,9 @@ export const tripService = {
     source: string;
     destination: string;
     cargoWeight?: string | number;
+    dispatchDate?: string;
+    date?: string;
+    plannedDistance?: string | number;
     distanceKm?: number;
     status?: string;
   }): Promise<Trip> {
@@ -62,6 +67,9 @@ export const tripService = {
     source: string;
     destination: string;
     cargoWeight?: string | number;
+    dispatchDate?: string;
+    date?: string;
+    plannedDistance?: string | number;
     distanceKm?: number;
     status?: string;
   }): Promise<Trip> {

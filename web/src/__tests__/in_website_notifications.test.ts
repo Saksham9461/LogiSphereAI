@@ -125,5 +125,35 @@ describe('LogiSphere AI — In-Website Notifications System', () => {
       expect(state.activeBanner).toBeNull();
       expect(state.unreadCount).toBe(0);
     });
+
+    it('3.4 Deduplicates alerts with identical alertId or identical message content', () => {
+      notificationStore.pushNotification({
+        type: 'ALERT',
+        title: 'Emergency Distress Signal Broadcast',
+        message: 'Vehicle breakdown or urgent distress signal.',
+        driverName: 'RAMESH D',
+        alertId: 'alert-sos-123',
+      });
+
+      // Simultaneous WebSocket broadcast arriving with same alertId
+      notificationStore.pushNotification({
+        type: 'ALERT',
+        title: 'Emergency Distress Signal Broadcast',
+        message: 'Vehicle breakdown or urgent distress signal.',
+        driverName: 'Driver: RAMESH D',
+        alertId: 'alert-sos-123',
+      });
+
+      // Identical content within 5 seconds without alertId
+      notificationStore.pushNotification({
+        type: 'ALERT',
+        title: 'Emergency Distress Signal Broadcast',
+        message: 'Vehicle breakdown or urgent distress signal.',
+      });
+
+      const state = notificationStore.getState();
+      expect(state.notifications.length).toBe(1);
+      expect(state.unreadCount).toBe(1);
+    });
   });
 });

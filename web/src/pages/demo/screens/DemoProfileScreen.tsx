@@ -10,10 +10,15 @@ import {
   Lock,
   CheckCircle2,
   Phone,
+  LogOut,
 } from 'lucide-react';
 import { FullScreenLoader } from '../../../components/Loader';
 
-export const DemoProfileScreen: React.FC = () => {
+interface DemoProfileScreenProps {
+  onSignOut?: () => void;
+}
+
+export const DemoProfileScreen: React.FC<DemoProfileScreenProps> = ({ onSignOut }) => {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -131,6 +136,35 @@ export const DemoProfileScreen: React.FC = () => {
                 <div style={{ fontWeight: 600, color: '#111827' }}>+91 98765 43210</div>
               </div>
             </div>
+          </div>
+
+          {/* Dedicated Sign Out Section */}
+          <div style={{ marginTop: 'auto', paddingTop: '1.5rem', borderTop: '1px solid #F3F4F6' }}>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="btn-secondary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                color: '#DC2626',
+                borderColor: '#FCA5A5',
+                background: '#FEF2F2',
+                fontWeight: 700,
+                fontSize: '0.875rem',
+                padding: '0.65rem 1rem',
+                borderRadius: 8,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+              title="Sign Out of Demo Fleet"
+            >
+              <LogOut size={16} />
+              <span>Sign Out (Exit Demo)</span>
+            </button>
           </div>
         </div>
 

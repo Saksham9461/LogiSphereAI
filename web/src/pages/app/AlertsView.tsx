@@ -16,6 +16,7 @@ import { alertService } from '../../services/alertService';
 import type { EmergencyAlert } from '../../types';
 import { hasPermission, Permission } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
+import { notificationStore } from '../../stores/notificationStore';
 
 export const AlertsView: React.FC = () => {
   const { user } = useAuth();
@@ -125,7 +126,7 @@ export const AlertsView: React.FC = () => {
     }
 
     try {
-      await alertService.triggerSos({
+      const res = await alertService.triggerSos({
         message: sosMessage.trim(),
         latitude: lat,
         longitude: lng,
@@ -133,6 +134,17 @@ export const AlertsView: React.FC = () => {
       setShowSosModal(false);
       setSosMessage('Vehicle breakdown or urgent distress signal.');
       await fetchAlerts();
+
+      const createdAlert = res?.alert || res?.data || res;
+      notificationStore.pushNotification({
+        type: 'ALERT',
+        title: 'Emergency Distress Signal Broadcast',
+        message: createdAlert?.message || sosMessage.trim() || 'Vehicle breakdown or urgent distress signal.',
+        driverName: createdAlert?.driverName || createdAlert?.driver_name || user?.name || 'Driver Distress Signal',
+        vehiclePlate: createdAlert?.vehicleId || createdAlert?.vehicle_id || undefined,
+        routeTarget: 'alerts',
+        alertId: createdAlert?.id,
+      });
     } catch (err: any) {
       alert(err?.response?.data?.message || err?.message || 'Failed to broadcast emergency SOS');
     } finally {

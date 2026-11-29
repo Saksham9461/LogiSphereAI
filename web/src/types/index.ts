@@ -206,6 +206,7 @@ export interface Vehicle {
   reg?: string;
   type: string;
   maxLoadCapacity: number;
+  payloadCapacity?: number;
   capacity?: number;
   odometer: number;
   acquisitionCost: number;
@@ -242,6 +243,8 @@ export interface Trip {
   source: string;
   destination: string;
   cargoWeight?: number | string;
+  dispatchDate?: string;
+  date?: string;
   status:
     | 'PENDING_APPROVAL'
     | 'ACCEPTED'
@@ -255,7 +258,7 @@ export interface Trip {
     | 'CANCELLED'
     | string;
   distanceKm?: number;
-  plannedDistance?: string;
+  plannedDistance?: string | number;
   completedDistance?: string;
   progressPercent?: number;
   eta?: string;
