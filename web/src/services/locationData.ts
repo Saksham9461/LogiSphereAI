@@ -18,8 +18,8 @@ export interface LocationSuggestion {
   secondaryText?: string;
 }
 
-export const MAPTILER_API_KEY = '1x1gmikEnr5F2g6rVcgR';
-export const GOOGLE_MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || 'AIzaSyAg_RMstMu2Pxbdn8jkNjjxVkix2fm7Gpk';
+export const MAPTILER_API_KEY = (import.meta.env.VITE_MAPTILER_API_KEY as string) || '';
+export const GOOGLE_MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
 
 let activeSessionToken: string | null = null;
 

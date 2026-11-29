@@ -16,13 +16,57 @@ import {
   ShieldCheck,
   Copy,
   Check,
+  AlertTriangle,
 } from 'lucide-react';
 import { MOCK_DRIVERS } from '../data/drivers.mock';
-import type { Driver } from '../../../types';
+import { MOCK_TRIPS } from '../data/trips.mock';
+import type { Driver, Trip } from '../../../types';
+import { StatusBadge } from '../../../components/common/StatusBadge';
+import { ConfirmationDialog } from '../../../components/common/ConfirmationDialog';
 import { isValidPhoneNumber } from '../../../utils/validation';
 
 interface DemoDriversScreenProps {
   onNavigate?: (route: string) => void;
+}
+
+function isLicenseExpired(expiry?: string): boolean {
+  if (!expiry || typeof expiry !== 'string') return false;
+  const trimmed = expiry.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes('/')) {
+    const parts = trimmed.split('/').map(Number);
+    if (parts.length < 2) return false;
+    const [mm, yyyy] = parts;
+    if (!mm || !yyyy || mm < 1 || mm > 12) return false;
+    const endOfMonth = new Date(yyyy, mm, 0, 23, 59, 59);
+    return endOfMonth < new Date();
+  }
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) return false;
+  return new Date(parsed) < new Date();
+}
+
+function countCompletedTripsForDriver(driver: Driver, allTrips: Trip[]): number {
+  if (!driver) return 0;
+  const driverID = String(driver.id || driver.driverID || driver.userID || '').toLowerCase();
+  const driverEmail = String(driver.email || '').toLowerCase();
+  const driverName = String(driver.name || '').toLowerCase();
+
+  const completedCountFromStore = Array.isArray(allTrips)
+    ? allTrips.filter((t) => {
+        const tDriverID = String(t.driverID || '').toLowerCase();
+        const tDriverName = String(t.driverName || '').toLowerCase();
+        const matchesDriver =
+          (driverID && tDriverID === driverID) ||
+          (driverName && tDriverName === driverName) ||
+          (driverEmail && tDriverID === driverEmail);
+
+        const st = String(t.status || '').toUpperCase();
+        return matchesDriver && (st === 'DELIVERED' || st === 'COMPLETED');
+      }).length
+    : 0;
+
+  return Math.max(Number((driver as any)?.trips ?? 0), completedCountFromStore);
 }
 
 export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate }) => {
@@ -36,11 +80,15 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
   const [newDriverCredentials, setNewDriverCredentials] = useState<{ email: string; temporaryPassword?: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Delete Confirmation State
+  const [driverToDelete, setDriverToDelete] = useState<Driver | null>(null);
+
   // Form Fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phoneNo, setPhoneNo] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
+  const [licenseExpiry, setLicenseExpiry] = useState('');
   const [driverScore, setDriverScore] = useState('95');
   const [status, setStatus] = useState('AVAILABLE');
 
@@ -50,6 +98,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
     setEmail('');
     setPhoneNo('');
     setLicenseNumber('');
+    setLicenseExpiry('');
     setDriverScore('95');
     setStatus('AVAILABLE');
     setFormError(null);
@@ -63,9 +112,10 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
     setName(drv.name || '');
     setEmail(drv.email || '');
     setPhoneNo(drv.phoneNo || '');
-    setLicenseNumber(drv.licenseNumber || '');
-    setDriverScore(String(drv.driverScore || 95));
-    setStatus(drv.status || 'AVAILABLE');
+    setLicenseNumber(drv.licenseNumber || (drv as any).licenseNo || '');
+    setLicenseExpiry(drv.licenseExpiry || (drv as any).licenseExpiryDate || '');
+    setDriverScore(String(drv.driverScore ?? (drv as any).safetyScore ?? 95));
+    setStatus(String(drv.status || 'AVAILABLE').toUpperCase().replace(/\s+/g, '_'));
     setFormError(null);
     setNewDriverCredentials(null);
     setModalMode('edit');
@@ -105,6 +155,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
         email: email.trim(),
         phoneNo: phoneNo.trim() || undefined,
         licenseNumber: licenseNumber.trim() || undefined,
+        licenseExpiry: licenseExpiry.trim() || undefined,
         driverScore: Number(driverScore) || 95,
         status,
         role: 'ROLE_DRIVER',
@@ -123,6 +174,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                 name: name.trim(),
                 phoneNo: phoneNo.trim() || undefined,
                 licenseNumber: licenseNumber.trim() || undefined,
+                licenseExpiry: licenseExpiry.trim() || undefined,
                 driverScore: Number(driverScore) || 95,
                 status,
               }
@@ -133,11 +185,11 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
     }
   };
 
-  const handleDelete = (drv: Driver) => {
-    const id = drv.driverID || drv.userID || drv.id;
-    if (window.confirm(`Are you sure you want to deactivate driver "${drv.name || id}"?`)) {
-      setDrivers((prev) => prev.filter((d) => (d.driverID || d.userID || d.id) !== id));
-    }
+  const confirmDelete = () => {
+    if (!driverToDelete) return;
+    const id = driverToDelete.driverID || driverToDelete.userID || driverToDelete.id;
+    setDrivers((prev) => prev.filter((d) => (d.driverID || d.userID || d.id) !== id));
+    setDriverToDelete(null);
   };
 
   const copyPassword = () => {
@@ -149,12 +201,15 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
   };
 
   const filteredDrivers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return drivers;
     return drivers.filter((d) => {
+      const license = d.licenseNumber || (d as any).licenseNo || '';
       return (
-        (d.name || '').toLowerCase().includes(search.toLowerCase()) ||
-        (d.email || '').toLowerCase().includes(search.toLowerCase()) ||
-        (d.phoneNo || '').toLowerCase().includes(search.toLowerCase()) ||
-        (d.licenseNumber || '').toLowerCase().includes(search.toLowerCase())
+        (d.name || '').toLowerCase().includes(q) ||
+        (d.email || '').toLowerCase().includes(q) ||
+        (d.phoneNo || '').toLowerCase().includes(q) ||
+        license.toLowerCase().includes(q)
       );
     });
   }, [drivers, search]);
@@ -165,7 +220,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Driver Operations Roster
+            Drivers
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
             Registered commercial drivers, credentials, safety scores, and duty status.
@@ -208,7 +263,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
           <Search size={16} color="#9CA3AF" style={{ position: 'absolute', left: 12, top: 11 }} />
           <input
             type="text"
-            placeholder="Search by driver name, email, phone number, or commercial license..."
+            placeholder="Search name, license or contact..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
@@ -232,6 +287,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                 <th>Driver Name</th>
                 <th>Contact Details</th>
                 <th>Commercial CDL / License</th>
+                <th>Completed Trips</th>
                 <th>Safety Score</th>
                 <th>Duty Status</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
@@ -239,59 +295,98 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
             </thead>
             <tbody>
               {filteredDrivers.length > 0 ? (
-                filteredDrivers.map((drv) => (
-                  <tr key={drv.id || drv.driverID}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <div
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            background: '#DBEAFE',
-                            color: '#1E40AF',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 700,
-                            fontSize: '0.85rem',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {drv.name ? drv.name.slice(0, 2).toUpperCase() : 'DR'}
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 700, color: '#111827', display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <span>{drv.name}</span>
-                            <ShieldCheck size={14} color="#10B981" />
+                filteredDrivers.map((drv) => {
+                  const license = drv.licenseNumber || (drv as any).licenseNo || 'CDL-PENDING';
+                  const expiry = drv.licenseExpiry || (drv as any).licenseExpiryDate || '';
+                  const expired = isLicenseExpired(expiry);
+                  const completedTrips = countCompletedTripsForDriver(drv, MOCK_TRIPS);
+                  const score = drv.driverScore ?? (drv as any).safetyScore ?? 95;
+
+                  return (
+                    <tr key={drv.id || drv.driverID || drv.email}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <div
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: '50%',
+                              background: '#FEF3C7',
+                              color: '#B45309',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 700,
+                              fontSize: '0.8rem',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {drv.name ? drv.name.slice(0, 2).toUpperCase() : 'DR'}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
-                            {drv.email}
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#111827' }}>{drv.name}</div>
+                            <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{drv.email}</div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: '0.8rem' }}>
-                        {drv.phoneNo ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#374151' }}>
-                            <Phone size={12} color="#6B7280" />
-                            <span>{drv.phoneNo}</span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: '0.8rem' }}>
+                          {drv.phoneNo ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#374151' }}>
+                              <Phone size={12} color="#6B7280" />
+                              <span>{drv.phoneNo}</span>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '0.75rem', color: '#9CA3AF' }}>No phone listed</span>
+                          )}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: '#6B7280' }}>
+                            <Mail size={11} color="#6B7280" />
+                            <span>{drv.email}</span>
                           </div>
-                        ) : (
-                          <span style={{ color: '#9CA3AF' }}>No phone listed</span>
-                        )}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#6B7280' }}>
-                          <Mail size={12} color="#6B7280" />
-                          <span>{drv.email}</span>
                         </div>
-                      </div>
-                    </td>
-                    <td className="ops-mono" style={{ fontWeight: 700, color: '#1F2937' }}>
-                      {drv.licenseNumber || 'CDL-PENDING'}
-                    </td>
-                    <td>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span className="ops-mono" style={{ fontWeight: 700, color: '#1F2937' }}>
+                            {license}
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                color: expired ? '#DC2626' : '#6B7280',
+                              }}
+                            >
+                              Exp: {expiry || 'N/A'}
+                            </span>
+                            {expired && (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  padding: '0.12rem 0.45rem',
+                                  borderRadius: 4,
+                                  backgroundColor: '#FEE2E2',
+                                  border: '1px solid #FECACA',
+                                  color: '#991B1B',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  textTransform: 'uppercase',
+                                }}
+                              >
+                                <AlertTriangle size={11} />
+                                Expired
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ fontWeight: 700, color: '#111827' }}>
+                        {completedTrips}
+                      </td>
+                      <td>
                         <span
                           style={{
                             display: 'inline-block',
@@ -299,54 +394,44 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                             borderRadius: 6,
                             fontSize: '0.8rem',
                             fontWeight: 800,
-                            background: (drv.driverScore || 95) >= 90 ? '#D1FAE5' : (drv.driverScore || 95) >= 75 ? '#FEF3C7' : '#FEE2E2',
-                            color: (drv.driverScore || 95) >= 90 ? '#065F46' : (drv.driverScore || 95) >= 75 ? '#B45309' : '#991B1B',
+                            background: score >= 90 ? '#D1FAE5' : score >= 75 ? '#FEF3C7' : '#FEE2E2',
+                            color: score >= 90 ? '#065F46' : score >= 75 ? '#B45309' : '#991B1B',
                           }}
                         >
-                          {drv.driverScore || 95}%
+                          {score}%
                         </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          drv.status === 'AVAILABLE'
-                            ? 'badge-success'
-                            : drv.status === 'ON_TRIP'
-                            ? 'badge-info'
-                            : 'badge-neutral'
-                        }`}
-                      >
-                        {drv.status === 'AVAILABLE' ? 'Available' : drv.status === 'ON_TRIP' ? 'On Trip' : 'Off Duty'}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(drv)}
-                          className="btn-secondary"
-                          style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
-                          title="Edit Driver"
-                        >
-                          <Edit2 size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(drv)}
-                          className="btn-secondary"
-                          style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem', color: '#EF4444' }}
-                          title="Deactivate Driver"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td>
+                        <StatusBadge status={drv.status || 'AVAILABLE'} />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(drv)}
+                            className="btn-secondary"
+                            style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+                            title="Edit Driver"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDriverToDelete(drv)}
+                            className="btn-secondary"
+                            style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem', color: '#EF4444' }}
+                            title="Delete Driver"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#6B7280' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#6B7280' }}>
                     No commercial drivers found matching your search.
                   </td>
                 </tr>
@@ -362,7 +447,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
           <div className="modal-container" style={{ maxWidth: 520 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-                {modalMode === 'create' ? 'Enroll New Fleet Driver' : 'Edit Driver Profile'}
+                {modalMode === 'create' ? 'Enroll Commercial Driver' : 'Edit Driver Profile'}
               </h2>
               <button
                 type="button"
@@ -377,41 +462,47 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
             {newDriverCredentials && (
               <div
                 style={{
-                  background: '#FEF3C7',
-                  border: '1.5px solid #FDE68A',
+                  background: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
                   padding: '1rem',
                   borderRadius: 8,
                   marginBottom: '1.25rem',
                 }}
               >
-                <div style={{ fontWeight: 800, color: '#92400E', fontSize: '0.9rem', marginBottom: 4 }}>
-                  Driver Enrolled Successfully
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#065F46', fontWeight: 700, marginBottom: '0.25rem' }}>
+                  <ShieldCheck size={18} />
+                  <span>Driver Account Created Successfully</span>
                 </div>
-                <p style={{ fontSize: '0.8rem', color: '#B45309', margin: '0 0 0.75rem 0', lineHeight: 1.4 }}>
-                  A one-time temporary password was generated. Copy and provide these credentials to the driver:
+                <p style={{ fontSize: '0.8rem', color: '#047857', margin: '0 0 0.5rem 0' }}>
+                  Provide these credentials to the driver for logging into the mobile application:
                 </p>
 
-                <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: 6, border: '1px solid #FCD34D', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                <div style={{ background: '#FFFFFF', padding: '0.5rem 0.75rem', borderRadius: 6, border: '1px solid #D1FAE5', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
-                    <div>Email: <strong>{newDriverCredentials.email}</strong></div>
-                    <div style={{ marginTop: 2 }}>Temporary Password: <strong className="ops-mono">{newDriverCredentials.temporaryPassword}</strong></div>
+                    <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Email: <strong>{newDriverCredentials.email}</strong></div>
+                    <div className="ops-mono" style={{ fontSize: '0.85rem', color: '#111827', fontWeight: 700 }}>
+                      Temp Password: {newDriverCredentials.temporaryPassword}
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={copyPassword}
                     className="btn-secondary"
-                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }}
                   >
                     {copied ? <Check size={13} color="#10B981" /> : <Copy size={13} />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
 
-                <div style={{ marginTop: '0.75rem', textAlign: 'right' }}>
-                  <button type="button" onClick={closeModal} className="btn-primary" style={{ fontSize: '0.8rem' }}>
-                    Done
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="btn-primary"
+                  style={{ width: '100%', marginTop: '0.75rem', justifyContent: 'center' }}
+                >
+                  Done
+                </button>
               </div>
             )}
 
@@ -437,21 +528,20 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                   />
                 </div>
 
-                {modalMode === 'create' && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
-                      Work Email Address *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="driver@logisphere.demo"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem' }}
-                    />
-                  </div>
-                )}
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required={modalMode === 'create'}
+                    disabled={modalMode === 'edit'}
+                    placeholder="driver@logisphere.demo"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: modalMode === 'edit' ? '#F9FAFB' : '#FFFFFF' }}
+                  />
+                </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                   <div>
@@ -481,10 +571,23 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
-                      Telematics Safety Score (%)
+                      License Expiry (MM/YYYY)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="12/2028"
+                      value={licenseExpiry}
+                      onChange={(e) => setLicenseExpiry(e.target.value)}
+                      style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
+                      Safety Score (0-100)
                     </label>
                     <input
                       type="number"
@@ -508,6 +611,7 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
                       <option value="AVAILABLE">Available</option>
                       <option value="ON_TRIP">On Trip</option>
                       <option value="OFF_DUTY">Off Duty</option>
+                      <option value="SUSPENDED">Suspended</option>
                     </select>
                   </div>
                 </div>
@@ -525,6 +629,17 @@ export const DemoDriversScreen: React.FC<DemoDriversScreenProps> = ({ onNavigate
           </div>
         </div>
       )}
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={Boolean(driverToDelete)}
+        onClose={() => setDriverToDelete(null)}
+        onConfirm={confirmDelete}
+        title="Delete Driver"
+        message={`Are you sure you want to delete driver "${driverToDelete?.name || driverToDelete?.driverID || driverToDelete?.id || ''}"?`}
+        confirmLabel="Delete Driver"
+        tone="danger"
+      />
     </div>
   );
 };

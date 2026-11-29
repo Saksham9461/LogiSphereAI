@@ -396,28 +396,34 @@ export interface NavItemConfig {
 }
 
 export const APP_NAVIGATION_ITEMS: NavItemConfig[] = [
-  { key: 'dashboard', label: 'Command Dashboard', iconName: 'LayoutDashboard', permission: [Permission.DASHBOARD_VIEW_FLEET, Permission.DASHBOARD_VIEW_PERSONAL] },
-  { key: 'vehicles', label: 'Fleet Registry', iconName: 'Truck', permission: Permission.VEHICLES_VIEW },
-  { key: 'drivers', label: 'Driver Operations', iconName: 'Users', permission: Permission.DRIVERS_VIEW },
-  { key: 'add-staff', label: 'Add Staff', iconName: 'UserPlus', permission: Permission.USERS_MANAGE },
-  { key: 'trips', label: 'Trip Dispatcher', iconName: 'Navigation', permission: [Permission.TRIPS_VIEW, Permission.TRIPS_VIEW_OWN] },
-  { key: 'tracking', label: 'Live GIS Telematics', iconName: 'MapPin', permission: Permission.TRACKING_VIEW_FLEET },
-  { key: 'attendance', label: 'Geofenced Shifts', iconName: 'Clock', permission: Permission.ATTENDANCE_VIEW },
-  { key: 'maintenance', label: 'Maintenance & Health', iconName: 'Wrench', permission: [Permission.MAINTENANCE_VIEW, Permission.MAINTENANCE_VIEW_STATUS] },
-  { key: 'fuel-expenses', label: 'Fuel & Expenses', iconName: 'Fuel', permission: [Permission.FUEL_VIEW, Permission.EXPENSES_VIEW] },
-  { key: 'alerts', label: 'Emergency Alerts (SOS)', iconName: 'AlertTriangle', permission: [Permission.ALERTS_VIEW, Permission.ALERTS_VIEW_OWN] },
-  { key: 'chat', label: 'Team Communications', iconName: 'MessageSquare', permission: Permission.CHAT_VIEW },
-  { key: 'ai', label: 'AI Fleet Assistant', iconName: 'Sparkles', permission: Permission.AI_ASSISTANT_QUERY },
-  { key: 'carbon', label: 'Carbon Intelligence', iconName: 'Leaf', permission: Permission.CARBON_VIEW },
-  { key: 'analytics', label: 'Analytics & KPIs', iconName: 'TrendingUp', permission: [Permission.ANALYTICS_VIEW_OPERATIONS, Permission.ANALYTICS_VIEW_FINANCE, Permission.ANALYTICS_VIEW_SAFETY] },
+  { key: 'dashboard', label: 'Dashboard', iconName: 'LayoutDashboard', permission: [Permission.DASHBOARD_VIEW_FLEET, Permission.DASHBOARD_VIEW_PERSONAL] },
+  { key: 'vehicles', label: 'Vehicles', iconName: 'Truck', permission: Permission.VEHICLES_VIEW },
+  { key: 'drivers', label: 'Drivers', iconName: 'Users', permission: Permission.DRIVERS_VIEW },
+  { key: 'add-staff', label: 'Register', iconName: 'UserPlus', permission: Permission.USERS_MANAGE },
+  { key: 'trips', label: 'Trips', iconName: 'Map', permission: [Permission.TRIPS_VIEW, Permission.TRIPS_VIEW_OWN] },
+  { key: 'tracking', label: 'Tracking', iconName: 'Navigation', permission: Permission.TRACKING_VIEW_FLEET },
+  { key: 'attendance', label: 'Attendance', iconName: 'FileText', permission: Permission.ATTENDANCE_VIEW },
+  { key: 'maintenance', label: 'Maintenance', iconName: 'Wrench', permission: [Permission.MAINTENANCE_VIEW, Permission.MAINTENANCE_VIEW_STATUS] },
+  { key: 'fuel-expenses', label: 'Fuel', iconName: 'Fuel', permission: [Permission.FUEL_VIEW, Permission.EXPENSES_VIEW] },
+  { key: 'alerts', label: 'Alerts', iconName: 'ShieldAlert', permission: [Permission.ALERTS_VIEW, Permission.ALERTS_VIEW_OWN] },
+  { key: 'chat', label: 'Chat', iconName: 'MessageSquare', permission: Permission.CHAT_VIEW },
+  { key: 'ai', label: 'AI Assistant', iconName: 'Sparkles', permission: Permission.AI_ASSISTANT_QUERY },
+  { key: 'carbon', label: 'Carbon', iconName: 'Leaf', permission: Permission.CARBON_VIEW },
+  { key: 'analytics', label: 'Analytics', iconName: 'BarChart3', permission: [Permission.ANALYTICS_VIEW_OPERATIONS, Permission.ANALYTICS_VIEW_FINANCE, Permission.ANALYTICS_VIEW_SAFETY] },
 ];
 
 export function getNavItemsForRole(role: string | CanonicalRole | undefined): NavItemConfig[] {
+  const canonical = normalizeRole(role);
   return APP_NAVIGATION_ITEMS.filter(item => {
     if (!item.permission) return true;
     if (Array.isArray(item.permission)) {
       return hasAnyPermission(role, item.permission);
     }
     return hasPermission(role, item.permission);
+  }).map(item => {
+    if (canonical === CanonicalRole.DRIVER && item.key === 'trips') {
+      return { ...item, label: 'My Trips' };
+    }
+    return item;
   });
 }

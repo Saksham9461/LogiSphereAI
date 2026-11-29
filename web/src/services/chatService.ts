@@ -11,6 +11,11 @@ export interface ChatWsCallbacks {
   onDisconnected?: () => void;
   onMessageReceived?: (msg: ChatMessage) => void;
   onMessage?: (msg: ChatMessage) => void;
+  onAuthSuccess?: (data: { userId?: string; onlineUsers?: string[] }) => void;
+  onUserStatus?: (data: { userId?: string; status?: string }) => void;
+  onTyping?: (data: { conversationId?: string; userId?: string; isTyping?: boolean }) => void;
+  onDelivered?: (data: { messageId?: string; conversationId?: string; deliveredAt?: string }) => void;
+  onRead?: (data: { conversationId?: string; messageIds?: string[]; readAt?: string; readerId?: string }) => void;
 }
 
 // Global shared WebSocket manager for Chat to prevent duplicate connections or premature StrictMode closures
@@ -50,6 +55,46 @@ function ensureChatWsConnection() {
             try {
               cb.onMessageReceived?.(payload.data);
               cb.onMessage?.(payload.data);
+            } catch {
+              // ignore
+            }
+          });
+        } else if (payload.type === 'chat:auth_success' && payload.data) {
+          chatSubscribers.forEach((cb) => {
+            try {
+              cb.onAuthSuccess?.(payload.data);
+            } catch {
+              // ignore
+            }
+          });
+        } else if (payload.type === 'chat:user_status' && payload.data) {
+          chatSubscribers.forEach((cb) => {
+            try {
+              cb.onUserStatus?.(payload.data);
+            } catch {
+              // ignore
+            }
+          });
+        } else if (payload.type === 'chat:typing' && payload.data) {
+          chatSubscribers.forEach((cb) => {
+            try {
+              cb.onTyping?.(payload.data);
+            } catch {
+              // ignore
+            }
+          });
+        } else if (payload.type === 'chat:delivered' && payload.data) {
+          chatSubscribers.forEach((cb) => {
+            try {
+              cb.onDelivered?.(payload.data);
+            } catch {
+              // ignore
+            }
+          });
+        } else if (payload.type === 'chat:read' && payload.data) {
+          chatSubscribers.forEach((cb) => {
+            try {
+              cb.onRead?.(payload.data);
             } catch {
               // ignore
             }
@@ -222,6 +267,24 @@ export const chatService = {
       await apiClient.post(`/api/chat/conversations/${cleanId}/read`);
     } catch {
       // Gracefully handle markRead
+    }
+  },
+
+  sendTypingIndicator(conversationId: string, receiverId: string, isTyping: boolean): void {
+    if (!conversationId || !receiverId) return;
+    if (sharedChatWs && sharedChatWs.readyState === WebSocket.OPEN) {
+      try {
+        sharedChatWs.send(
+          JSON.stringify({
+            type: 'chat:typing',
+            conversationId,
+            receiverId,
+            isTyping,
+          })
+        );
+      } catch {
+        // ignore
+      }
     }
   },
 

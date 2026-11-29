@@ -9,6 +9,12 @@ import {
   Send,
   RefreshCw,
   ExternalLink,
+  MapPin,
+  Layers,
+  RotateCcw,
+  Mic,
+  MicOff,
+  Radio,
 } from 'lucide-react';
 
 interface AiAction {
@@ -44,28 +50,40 @@ interface DemoAIAssistantScreenProps {
   onNavigate: (route: string) => void;
 }
 
+const MANAGER_PRIMARY_CHIPS = [
+  '🚚 Show active vehicles',
+  "🛣️ Today's trip summary",
+  '📍 Track a vehicle',
+  '⏱️ Driver attendance',
+];
+
+const MANAGER_MORE_CHIPS = [
+  '🔧 Upcoming maintenance',
+  '⛽ Fuel & expenses',
+  '📊 Driver performance',
+  '🚨 Fleet alerts',
+  '🛣️ Route intelligence',
+  '📋 Ask about a trip',
+];
+
 export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ onNavigate }) => {
-  const defaultSuggestions = [
-    'Show active vehicles',
-    "Today's trip summary",
-    'Track a vehicle',
-    'Driver attendance today',
-    'Upcoming maintenance',
-    'Fuel & expenses summary',
-  ];
+  const buildWelcomeMessage = (): AiMessageItem => ({
+    id: 'welcome',
+    sender: 'assistant',
+    text: 'Welcome to the LogiSphere AI Operations Console. Ask me any natural-language question regarding active dispatches, live GPS tracking, vehicle maintenance, or driver shifts.',
+    timestamp: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }),
+  });
 
-  const [messages, setMessages] = useState<AiMessageItem[]>([
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: 'Welcome to the LogiSphere AI Operations Console. Ask me any natural-language question regarding active dispatches, live GPS tracking, vehicle maintenance, or driver shifts.',
-      timestamp: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }),
-    },
-  ]);
-
+  const [messages, setMessages] = useState<AiMessageItem[]>(() => [buildWelcomeMessage()]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showAllActions, setShowAllActions] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<any>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -75,11 +93,98 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
     scrollToBottom();
   }, [messages, loading]);
 
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignore
+        }
+      }
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const showVoiceNotice = (msg: string, durationMs = 4000) => {
+    setVoiceNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    if (durationMs > 0) {
+      noticeTimerRef.current = setTimeout(() => setVoiceNotice(null), durationMs);
+    }
+  };
+
+  const handleMicPress = () => {
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setIsListening(false);
+      setVoiceNotice(null);
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    if (!SpeechRecognitionCtor) {
+      showVoiceNotice('Voice input is not supported in this browser. Please type your question.');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'en-US';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        showVoiceNotice('Listening... Speak your fleet question now.', 0);
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript;
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev.trim()} ${transcript}` : transcript));
+        }
+        setVoiceNotice(null);
+      };
+
+      recognition.onerror = (event: any) => {
+        setIsListening(false);
+        const errCode = event?.error;
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          showVoiceNotice('Microphone permission denied. Please allow access or type your query.');
+        } else if (errCode === 'no-speech') {
+          showVoiceNotice('No speech detected. Tap the microphone and try again.');
+        } else {
+          showVoiceNotice('Voice recognition unavailable. Please type your question.');
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      showVoiceNotice('Unable to start voice recognition. Please type your question.');
+    }
+  };
+
   const handleSend = (queryText?: string) => {
     const q = (queryText || input).trim();
     if (!q || loading) return;
 
     setInput('');
+    setVoiceNotice(null);
     const userMsg: AiMessageItem = {
       id: `u-${Date.now()}`,
       sender: 'user',
@@ -113,7 +218,22 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
             { label: 'Live GIS Tracking', actionType: 'track_vehicle', route: 'tracking' },
           ],
         };
-      } else if (lower.includes('trip') || lower.includes('dispatch') || lower.includes('today')) {
+      } else if (lower.includes('alert') || lower.includes('sos')) {
+        res = {
+          message: '1 active roadside assistance alert is currently under dispatcher review along NH-48. All other corridors report nominal telemetry.',
+          metrics: {
+            'Active Alerts': 1,
+            'Resolved Today': 2,
+            'Avg Response': '4.2 min',
+          },
+          items: [
+            { id: 'a1', title: 'NH-48 Bharuch Bypass — Tire Pressure Warning', subtitle: 'Freightliner Cascadia | Driver: Raj Patel', badge: 'ACKNOWLEDGED', badgeColor: '#F59E0B' },
+          ],
+          actions: [
+            { label: 'Open Live GIS Map', actionType: 'track_vehicle', route: 'tracking' },
+          ],
+        };
+      } else if (lower.includes('trip') || lower.includes('dispatch') || lower.includes('today') || lower.includes('route')) {
         res = {
           message: 'All 4 dispatches are proceeding along optimal freight corridors with no critical meteorological delays reported. Fleet on-time delivery efficiency is tracking at 94.2%.',
           metrics: {
@@ -144,7 +264,7 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
             { label: 'Open Live GIS Map', actionType: 'track_vehicle', route: 'tracking' },
           ],
         };
-      } else if (lower.includes('attendance') || lower.includes('driver') || lower.includes('duty') || lower.includes('shift')) {
+      } else if (lower.includes('attendance') || lower.includes('driver') || lower.includes('duty') || lower.includes('shift') || lower.includes('performance')) {
         res = {
           message: '5 certified drivers are on active shift today. All geofence check-ins were authenticated at central distribution terminals with 0 biometric or shift discrepancies.',
           metrics: {
@@ -223,35 +343,66 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
     }, 600);
   };
 
+  const handleResetThread = () => {
+    setMessages([buildWelcomeMessage()]);
+    setInput('');
+    setVoiceNotice(null);
+  };
+
+  const visibleSuggestions = showAllActions
+    ? [...MANAGER_PRIMARY_CHIPS, ...MANAGER_MORE_CHIPS]
+    : MANAGER_PRIMARY_CHIPS;
+
   return (
     <div>
       {/* Top Action Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            AI Fleet Operations Assistant
+            AI Assistant
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
             AI-powered operations conversational intelligence with full tenancy context.
           </p>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            background: '#FEF3C7',
-            border: '1px solid #FDE68A',
-            color: '#B45309',
-            padding: '0.35rem 0.75rem',
-            borderRadius: 999,
-            fontSize: '0.78rem',
-            fontWeight: 700,
-          }}
-        >
-          <Sparkles size={14} />
-          <span>AI Fleet Engine</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          {messages.length > 1 && (
+            <button
+              type="button"
+              onClick={handleResetThread}
+              className="btn-secondary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.35rem 0.75rem',
+                fontSize: '0.78rem',
+                borderRadius: 999,
+              }}
+            >
+              <RotateCcw size={13} />
+              <span>New Thread</span>
+            </button>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              background: '#FEF3C7',
+              border: '1px solid #FDE68A',
+              color: '#B45309',
+              padding: '0.35rem 0.75rem',
+              borderRadius: 999,
+              fontSize: '0.78rem',
+              fontWeight: 700,
+            }}
+          >
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10B981', display: 'inline-block' }} />
+            <span>Intelligence Online</span>
+          </div>
         </div>
       </div>
 
@@ -305,7 +456,7 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
                       background: isUser ? '#F59E0B' : '#F9FAFB',
                       color: isUser ? '#FFFFFF' : '#111827',
                       border: isUser ? 'none' : '1px solid #E5E7EB',
-                      borderRadius: 12,
+                      borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                       padding: '0.85rem 1.15rem',
                       boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
                     }}
@@ -347,6 +498,7 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
+                              gap: '0.75rem',
                             }}
                           >
                             <div>
@@ -362,14 +514,27 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
                             {item.badge && (
                               <span
                                 style={{
-                                  background: item.badgeColor || '#FEF3C7',
-                                  color: '#FFFFFF',
-                                  fontSize: '0.7rem',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem',
+                                  background: item.badgeColor ? `${item.badgeColor}20` : '#FEF3C7',
+                                  color: item.badgeColor || '#B45309',
+                                  fontSize: '0.68rem',
                                   fontWeight: 700,
-                                  padding: '0.15rem 0.5rem',
+                                  padding: '0.2rem 0.55rem',
                                   borderRadius: 999,
+                                  whiteSpace: 'nowrap',
+                                  flexShrink: 0,
                                 }}
                               >
+                                <span
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: '50%',
+                                    background: item.badgeColor || '#F59E0B',
+                                  }}
+                                />
                                 {item.badge}
                               </span>
                             )}
@@ -381,18 +546,29 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
                     {/* AI Response Action Buttons */}
                     {m.response?.actions && m.response.actions.length > 0 && (
                       <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        {m.response.actions.map((act, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => onNavigate(act.route)}
-                            className="btn-secondary"
-                            style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', background: '#FFFFFF' }}
-                          >
-                            <span>{act.label}</span>
-                            <ExternalLink size={12} />
-                          </button>
-                        ))}
+                        {m.response.actions.map((act, i) => {
+                          const isPrimary = act.actionType === 'track_vehicle';
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => onNavigate(act.route)}
+                              className={isPrimary ? 'btn-primary' : 'btn-secondary'}
+                              style={{
+                                padding: '0.35rem 0.75rem',
+                                fontSize: '0.78rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                ...(isPrimary ? {} : { background: '#FFFFFF' }),
+                              }}
+                            >
+                              {isPrimary ? <MapPin size={12} /> : <Layers size={12} />}
+                              <span>{act.label}</span>
+                              <ExternalLink size={11} />
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -408,15 +584,15 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
           {loading && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#6B7280', fontSize: '0.85rem' }}>
               <RefreshCw size={16} className="animate-spin" />
-              <span>Analyzing live fleet state with AI...</span>
+              <span>Querying real-time fleet data...</span>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
         {/* Suggestion Chips */}
-        <div style={{ padding: '0.5rem 1.25rem', borderTop: '1px solid #F3F4F6', display: 'flex', gap: '0.5rem', overflowX: 'auto', background: '#FAFAFA' }}>
-          {defaultSuggestions.map((sug, i) => (
+        <div style={{ padding: '0.55rem 1.25rem', borderTop: '1px solid #F3F4F6', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', background: '#FAFAFA' }}>
+          {visibleSuggestions.map((sug, i) => (
             <button
               key={i}
               type="button"
@@ -429,7 +605,7 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
                 padding: '0.3rem 0.75rem',
                 fontSize: '0.75rem',
                 fontWeight: 600,
-                color: '#4B5563',
+                color: '#374151',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
               }}
@@ -437,13 +613,50 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
               {sug}
             </button>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setShowAllActions((prev) => !prev)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#D97706',
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              padding: '0.25rem 0.4rem',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {showAllActions ? 'Show fewer' : `+ More actions (${MANAGER_MORE_CHIPS.length})`}
+          </button>
         </div>
 
+        {/* Voice Notice Banner */}
+        {voiceNotice && (
+          <div
+            style={{
+              padding: '0.45rem 1.25rem',
+              background: '#FFFBEB',
+              borderTop: '1px solid #FDE68A',
+              color: '#92400E',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+            }}
+          >
+            <Radio size={13} color="#D97706" />
+            <span>{voiceNotice}</span>
+          </div>
+        )}
+
         {/* Input Bar */}
-        <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} style={{ padding: '0.85rem 1.25rem', borderTop: '1px solid #E5E7EB', display: 'flex', gap: '0.75rem', background: '#FFFFFF' }}>
+        <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} style={{ padding: '0.85rem 1.25rem', borderTop: '1px solid #E5E7EB', display: 'flex', gap: '0.6rem', alignItems: 'center', background: '#FFFFFF' }}>
           <input
             type="text"
-            placeholder="Ask about active vehicles, trip summaries, maintenance, or attendance..."
+            placeholder="Ask about vehicles, trips, maintenance..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={loading}
@@ -456,6 +669,26 @@ export const DemoAIAssistantScreen: React.FC<DemoAIAssistantScreenProps> = ({ on
               outline: 'none',
             }}
           />
+          <button
+            type="button"
+            onClick={handleMicPress}
+            title={isListening ? 'Stop voice input' : 'Voice input'}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 8,
+              border: `1px solid ${isListening ? '#F59E0B' : '#D1D5DB'}`,
+              background: isListening ? '#FEF3C7' : '#F9FAFB',
+              color: isListening ? '#D97706' : '#4B5563',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            {isListening ? <MicOff size={17} /> : <Mic size={17} />}
+          </button>
           <button
             type="submit"
             disabled={!input.trim() || loading}

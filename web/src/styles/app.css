@@ -11,6 +11,15 @@
   font-family: var(--font-family-sans, 'Inter', -apple-system, sans-serif);
 }
 
+.app-layout h1,
+.app-layout h2,
+.app-layout h3,
+.app-layout h4,
+.app-layout h5,
+.app-layout h6 {
+  font-family: var(--font-family-sans, 'Inter', -apple-system, sans-serif);
+}
+
 /* Sidebar */
 .app-sidebar {
   width: 270px;
@@ -446,62 +455,89 @@ body.sidebar-open {
 .badge-info { background: #DBEAFE; color: #1E40AF; }
 .badge-neutral { background: #F3F4F6; color: #374151; }
 
-/* Buttons */
+/* Buttons (aligned with theme.css mobile tokens) */
 .btn-primary {
   background: #F59E0B;
-  color: #FFFFFF;
+  color: #1a1200;
   border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
+  height: 48px;
+  padding: 0 1.25rem;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #D97706;
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.92;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: #FFFFFF;
+  color: #111827;
+  border: 1px solid #D1D5DB;
+  height: 48px;
+  padding: 0 1.15rem;
+  border-radius: 10px;
   font-weight: 600;
   font-size: 0.875rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  transition: background 0.15s ease;
-}
-
-.btn-primary:hover {
-  background: #D97706;
-}
-
-.btn-secondary {
-  background: #FFFFFF;
-  color: #374151;
-  border: 1px solid #D1D5DB;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  font-weight: 500;
-  font-size: 0.875rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   transition: all 0.15s ease;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: #F9FAFB;
   border-color: #9CA3AF;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn-danger {
   background: #EF4444;
   color: #FFFFFF;
   border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 8px;
-  font-weight: 600;
+  height: 48px;
+  padding: 0 1.15rem;
+  border-radius: 10px;
+  font-weight: 700;
   font-size: 0.875rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
+  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
 }
 
-.btn-danger:hover {
+.btn-danger:hover:not(:disabled) {
   background: #DC2626;
+}
+
+.btn-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Modals */

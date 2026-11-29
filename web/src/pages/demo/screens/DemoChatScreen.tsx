@@ -1,6 +1,6 @@
 // ==============================================================================
 // LogiSphere AI Demo — Real-time Team Communications (Chat Screen)
-// 100% Identical to web/src/pages/app/ChatView.tsx in UI, theme, and layout
+// 100% Symmetrical with web/src/pages/app/ChatView.tsx in UI, theme, and layout
 // ==============================================================================
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -19,10 +19,19 @@ export const DemoChatScreen: React.FC = () => {
   const [users] = useState<ChatUser[]>(() => [...MOCK_CHAT_USERS]);
   const [selectedUser, setSelectedUser] = useState<ChatUser>(users[0]);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [...MOCK_CHAT_MESSAGES]);
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({
+    'drv-marcus': 1,
+  });
+  const [typingUserIds, setTypingUserIds] = useState<Record<string, boolean>>({});
   const [inputMessage, setInputMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [search, setSearch] = useState('');
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const selectedUserIdRef = useRef<string>(users[0].id);
+
+  useEffect(() => {
+    selectedUserIdRef.current = selectedUser.id;
+  }, [selectedUser]);
 
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
@@ -32,21 +41,30 @@ export const DemoChatScreen: React.FC = () => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, selectedUser]);
+  }, [messages, selectedUser, typingUserIds]);
+
+  const handleSelectUser = (u: ChatUser) => {
+    setSelectedUser(u);
+    setUnreadCounts((prev) => {
+      if (!prev[u.id]) return prev;
+      return { ...prev, [u.id]: 0 };
+    });
+  };
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() || !selectedUser || sending) return;
 
+    const targetUser = selectedUser;
     const text = inputMessage.trim();
     setInputMessage('');
     setSending(true);
 
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
-      conversationId: `conv-${selectedUser.id}`,
+      conversationId: `conv-${targetUser.id}`,
       senderId: DEMO_USER.id,
-      receiverId: selectedUser.id,
+      receiverId: targetUser.id,
       message: text,
       createdAt: new Date().toISOString(),
       status: 'SENT',
@@ -62,12 +80,22 @@ export const DemoChatScreen: React.FC = () => {
       setSending(false);
     }, 400);
 
-    // Realistic driver reply after 2 seconds
+    // Simulate typing indicator before reply
     setTimeout(() => {
+      setTypingUserIds((prev) => ({ ...prev, [targetUser.id]: true }));
+    }, 700);
+
+    // Realistic driver reply after 2.2 seconds
+    setTimeout(() => {
+      setTypingUserIds((prev) => ({ ...prev, [targetUser.id]: false }));
+      setMessages((prev) =>
+        prev.map((m) => (m.id === newMsg.id ? { ...m, status: 'READ' } : m))
+      );
+
       const replyMsg: ChatMessage = {
-        id: `msg-${Date.now()}`,
-        conversationId: `conv-${selectedUser.id}`,
-        senderId: selectedUser.id,
+        id: `msg-${Date.now() + 1}`,
+        conversationId: `conv-${targetUser.id}`,
+        senderId: targetUser.id,
         receiverId: DEMO_USER.id,
         message: 'Understood, copy that. Continuing route.',
         createdAt: new Date().toISOString(),
@@ -75,10 +103,17 @@ export const DemoChatScreen: React.FC = () => {
       };
       setMessages((prev) => [...prev, replyMsg]);
 
+      if (selectedUserIdRef.current !== targetUser.id) {
+        setUnreadCounts((prev) => ({
+          ...prev,
+          [targetUser.id]: (prev[targetUser.id] || 0) + 1,
+        }));
+      }
+
       notificationStore.pushNotification({
         type: 'CHAT',
         title: 'Team Dispatch Message',
-        senderName: selectedUser.name,
+        senderName: targetUser.name,
         message: replyMsg.message,
         routeTarget: 'chat',
       });
@@ -96,9 +131,21 @@ export const DemoChatScreen: React.FC = () => {
       (m.senderId === DEMO_USER.id && m.receiverId === selectedUser.id)
   );
 
+  const isSelectedTyping = Boolean(typingUserIds[selectedUser.id]);
+
+  const renderDeliveryStatus = (status: ChatMessage['status']) => {
+    if (status === 'READ') {
+      return <CheckCheck size={13} color="#F59E0B" />;
+    }
+    if (status === 'DELIVERED') {
+      return <CheckCheck size={13} color="#9CA3AF" />;
+    }
+    return <Check size={13} color="#9CA3AF" />;
+  };
+
   return (
     <div>
-      {/* Top Action Header (exact match with ChatView.tsx) */}
+      {/* Top Action Header */}
       <div
         className="chat-header-bar"
         style={{
@@ -112,10 +159,10 @@ export const DemoChatScreen: React.FC = () => {
       >
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Fleet Team Communications
+            Chat
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
-            Instant coordination between dispatchers, drivers, and operations managers.
+            Real-time team messaging • Messages auto-expire after 24 hours.
           </p>
         </div>
 
@@ -126,19 +173,20 @@ export const DemoChatScreen: React.FC = () => {
             gap: '0.45rem',
             background: '#D1FAE5',
             color: '#065F46',
-            padding: '0.35rem 0.75rem',
+            padding: '0.35rem 0.85rem',
             borderRadius: 999,
-            fontSize: '0.78rem',
-            fontWeight: 700,
+            fontSize: '0.75rem',
+            fontWeight: 800,
+            letterSpacing: '0.04em',
             border: '1px solid #A7F3D0',
           }}
         >
           <Radio size={14} className="animate-pulse" />
-          <span>Real-Time Connected</span>
+          <span>LIVE</span>
         </div>
       </div>
 
-      {/* Main Split Chat Layout (exact match with ChatView.tsx) */}
+      {/* Main Split Chat Layout */}
       <div
         className="app-card chat-two-col-grid"
         style={{
@@ -206,10 +254,21 @@ export const DemoChatScreen: React.FC = () => {
             {filteredUsers.length > 0 ? (
               filteredUsers.map((u) => {
                 const isSelected = u.id === selectedUser?.id;
+                const unreadCount = unreadCounts[u.id] || 0;
+                const userMsgs = messages.filter(
+                  (m) =>
+                    (m.senderId === u.id && m.receiverId === DEMO_USER.id) ||
+                    (m.senderId === DEMO_USER.id && m.receiverId === u.id)
+                );
+                const lastMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
+                const lastTime = lastMsg
+                  ? new Date(lastMsg.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                  : null;
+
                 return (
                   <div
                     key={u.id}
-                    onClick={() => setSelectedUser(u)}
+                    onClick={() => handleSelectUser(u)}
                     style={{
                       padding: '0.85rem 1rem',
                       display: 'flex',
@@ -224,8 +283,8 @@ export const DemoChatScreen: React.FC = () => {
                     <div style={{ position: 'relative', flexShrink: 0 }}>
                       <div
                         style={{
-                          width: 38,
-                          height: 38,
+                          width: 40,
+                          height: 40,
                           borderRadius: '50%',
                           background: isSelected ? '#F59E0B' : '#E5E7EB',
                           color: isSelected ? '#FFFFFF' : '#374151',
@@ -253,26 +312,54 @@ export const DemoChatScreen: React.FC = () => {
                     </div>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          fontSize: '0.85rem',
-                          color: isSelected ? '#92400E' : '#111827',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {u.name}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            fontSize: '0.875rem',
+                            color: isSelected ? '#92400E' : '#111827',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {u.name}
+                        </div>
+                        {lastTime && (
+                          <span style={{ fontSize: '0.68rem', color: '#9CA3AF', flexShrink: 0 }}>
+                            {lastTime}
+                          </span>
+                        )}
                       </div>
-                      <div
-                        style={{
-                          fontSize: '0.75rem',
-                          color: isSelected ? '#B45309' : '#6B7280',
-                          textTransform: 'capitalize',
-                        }}
-                      >
-                        {u.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', marginTop: 2 }}>
+                        <div
+                          style={{
+                            fontSize: '0.74rem',
+                            color: isSelected ? '#B45309' : '#6B7280',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {lastMsg ? lastMsg.message : u.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                        </div>
+                        {unreadCount > 0 && (
+                          <span
+                            style={{
+                              background: '#F59E0B',
+                              color: '#FFFFFF',
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              borderRadius: 999,
+                              padding: '0.1rem 0.45rem',
+                              minWidth: 18,
+                              textAlign: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -351,12 +438,14 @@ export const DemoChatScreen: React.FC = () => {
                   <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#111827' }}>
                     {selectedUser.name}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', color: '#6B7280' }}>
-                    <div style={{ width: 6, height: 6, borderRadius: '50%', background: selectedUser.isOnline ? '#10B981' : '#9CA3AF' }} />
-                    <span>{selectedUser.isOnline ? 'Online now' : 'Offline'}</span>
-                    <span>&bull;</span>
-                    <span style={{ textTransform: 'capitalize' }}>
-                      {selectedUser.role?.replace(/ROLE_/g, '').replace(/_/g, ' ').toLowerCase()}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', color: isSelectedTyping ? '#D97706' : selectedUser.isOnline ? '#059669' : '#6B7280' }}>
+                    <div style={{ width: 7, height: 7, borderRadius: '50%', background: selectedUser.isOnline ? '#10B981' : '#9CA3AF' }} />
+                    <span>
+                      {isSelectedTyping
+                        ? 'typing...'
+                        : selectedUser.isOnline
+                          ? 'Online'
+                          : 'Offline • 24h Message Policy Active'}
                     </span>
                   </div>
                 </div>
@@ -390,26 +479,30 @@ export const DemoChatScreen: React.FC = () => {
                         alignItems: isMine ? 'flex-end' : 'flex-start',
                       }}
                     >
+                      {!isMine && (
+                        <span style={{ fontSize: '0.7rem', color: '#6B7280', fontWeight: 600, marginBottom: 3, marginLeft: 4 }}>
+                          {selectedUser.name}
+                        </span>
+                      )}
                       <div
                         style={{
-                          maxWidth: '70%',
+                          maxWidth: '72%',
                           padding: '0.65rem 0.95rem',
-                          borderRadius: 12,
+                          borderRadius: isMine ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                           background: isMine ? '#F59E0B' : '#F3F4F6',
                           color: isMine ? '#FFFFFF' : '#111827',
+                          border: isMine ? 'none' : '1px solid #E5E7EB',
                           fontSize: '0.875rem',
-                          lineHeight: 1.4,
+                          lineHeight: 1.45,
                           boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
                         }}
                       >
                         {m.message}
                       </div>
 
-                      <div style={{ fontSize: '0.68rem', color: '#9CA3AF', marginTop: 3, display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <div style={{ fontSize: '0.68rem', color: '#9CA3AF', marginTop: 3, display: 'flex', alignItems: 'center', gap: 4, marginInline: 4 }}>
                         <span>{new Date(m.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</span>
-                        {isMine && (
-                          m.status === 'READ' ? <CheckCheck size={12} color="#10B981" /> : <Check size={12} />
-                        )}
+                        {isMine && renderDeliveryStatus(m.status)}
                       </div>
                     </div>
                   );
@@ -420,6 +513,13 @@ export const DemoChatScreen: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Typing Indicator Bar */}
+            {isSelectedTyping && (
+              <div style={{ padding: '0.35rem 1.25rem', fontSize: '0.75rem', color: '#D97706', fontStyle: 'italic', background: '#FFFBEB', borderTop: '1px solid #FEF3C7' }}>
+                {selectedUser.name} is typing...
+              </div>
+            )}
 
             {/* Input Bar */}
             <form
@@ -438,7 +538,7 @@ export const DemoChatScreen: React.FC = () => {
             >
               <input
                 type="text"
-                placeholder={`Message ${selectedUser.name}...`}
+                placeholder={`Type a message to ${selectedUser.name}...`}
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 style={{

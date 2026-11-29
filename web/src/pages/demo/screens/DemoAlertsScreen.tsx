@@ -3,19 +3,40 @@
 // 100% Symmetrical with AlertsView.tsx in UI, SOS banner, trigger modal, and tables
 // ==============================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   AlertTriangle,
   RefreshCw,
   X,
   Radio,
+  MapPin,
+  Clock,
+  Check,
+  Truck,
+  User,
+  ShieldCheck,
+  ExternalLink,
 } from 'lucide-react';
 import { MOCK_ALERTS } from '../data/alerts.mock';
+import { MOCK_VEHICLES } from '../data/vehicles.mock';
 import type { EmergencyAlert } from '../../../types';
 import { notificationStore } from '../../../stores/notificationStore';
 
+type AlertFilter = 'ALL' | 'ACTIVE' | 'ACKNOWLEDGED' | 'RESOLVED';
+
+const STATUS_FILTERS: { key: AlertFilter; label: string }[] = [
+  { key: 'ALL', label: 'All Alerts' },
+  { key: 'ACTIVE', label: 'Active' },
+  { key: 'ACKNOWLEDGED', label: 'Acknowledged' },
+  { key: 'RESOLVED', label: 'Resolved' },
+];
+
 export const DemoAlertsScreen: React.FC = () => {
   const [alerts, setAlerts] = useState<EmergencyAlert[]>(() => [...MOCK_ALERTS]);
+  const [statusFilter, setStatusFilter] = useState<AlertFilter>('ALL');
+
+  // Map Inspection Modal
+  const [mapAlert, setMapAlert] = useState<EmergencyAlert | null>(null);
 
   // Trigger SOS Modal
   const [showSosModal, setShowSosModal] = useState(false);
@@ -38,6 +59,8 @@ export const DemoAlertsScreen: React.FC = () => {
   const handleResolveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolveAlertId) return;
+    const trimmedNote = resolutionNote.trim();
+    if (!trimmedNote) return;
 
     setAlerts((prev) =>
       prev.map((a) =>
@@ -47,7 +70,7 @@ export const DemoAlertsScreen: React.FC = () => {
               status: 'RESOLVED',
               resolvedByName: 'Demo Dispatcher',
               resolvedAt: new Date().toISOString(),
-              resolutionNote: resolutionNote.trim() || 'Distress incident addressed and closed.',
+              resolutionNote: trimmedNote,
             }
           : a
       )
@@ -87,6 +110,25 @@ export const DemoAlertsScreen: React.FC = () => {
   };
 
   const activeAlerts = alerts.filter((a) => a.status === 'ACTIVE');
+  const filteredAlerts = useMemo(
+    () => (statusFilter === 'ALL' ? alerts : alerts.filter((a) => a.status === statusFilter)),
+    [alerts, statusFilter]
+  );
+
+  const getVehicleRegistration = (al: EmergencyAlert) => {
+    const explicit = (al as any).vehicleRegistration || (al as any).registrationNumber;
+    if (explicit) return String(explicit);
+    if (al.vehicleId) {
+      const v = MOCK_VEHICLES.find(
+        (item) => String(item.vehicleID || item.id).toLowerCase() === String(al.vehicleId).toLowerCase()
+      );
+      if (v?.registrationNumber) return v.registrationNumber;
+      if (v?.reg) return v.reg;
+      if (v?.name) return v.name;
+      return al.vehicleId;
+    }
+    return 'Unassigned';
+  };
 
   return (
     <div>
@@ -94,7 +136,7 @@ export const DemoAlertsScreen: React.FC = () => {
       <div className="alerts-header-bar">
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Emergency SOS & Incident Command
+            Alerts
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
             Live distress telemetry, dispatch acknowledgment, and incident resolution audit trail.
@@ -160,109 +202,229 @@ export const DemoAlertsScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Alerts Ledger Table */}
-      <div className="app-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="data-table-container" style={{ border: 'none' }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Alert Incident</th>
-                <th>Reporting Driver</th>
-                <th>Distress Message</th>
-                <th>Incident Coordinates</th>
-                <th>Timestamp</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {alerts.length > 0 ? (
-                alerts.map((al) => {
-                  const isActive = al.status === 'ACTIVE';
-                  const isAck = al.status === 'ACKNOWLEDGED';
-                  const isResolved = al.status === 'RESOLVED';
-
-                  return (
-                    <tr key={al.id} style={{ background: isActive ? '#FFF7F7' : 'inherit' }}>
-                      <td className="ops-mono" style={{ fontWeight: 700, color: '#DC2626' }}>
-                        #{al.id.slice(0, 8)}
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 700, color: '#111827' }}>{al.driverName || 'Driver'}</div>
-                      </td>
-                      <td style={{ maxWidth: 280 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#111827' }}>
-                          {al.message}
-                        </div>
-                        {al.resolutionNote && (
-                          <div style={{ fontSize: '0.72rem', color: '#047857', marginTop: 2 }}>
-                            Resolution: {al.resolutionNote}
-                          </div>
-                        )}
-                      </td>
-                      <td className="ops-mono">
-                        {al.latitude && al.longitude ? (
-                          <span>
-                            {al.latitude.toFixed(4)}, {al.longitude.toFixed(4)}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#9CA3AF' }}>Unavailable</span>
-                        )}
-                      </td>
-                      <td className="ops-mono" style={{ fontSize: '0.78rem' }}>
-                        {new Date(al.createdAt).toLocaleString()}
-                      </td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            isActive ? 'badge-danger' : isAck ? 'badge-warning' : 'badge-success'
-                          }`}
-                        >
-                          {al.status}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
-                          {isActive && (
-                            <button
-                              type="button"
-                              onClick={() => handleAcknowledge(al.id)}
-                              className="btn-secondary"
-                              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', color: '#D97706' }}
-                            >
-                              Acknowledge
-                            </button>
-                          )}
-
-                          {!isResolved && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setResolveAlertId(al.id);
-                                setResolutionNote('');
-                              }}
-                              className="btn-primary"
-                              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', background: '#10B981' }}
-                            >
-                              Resolve
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#6B7280' }}>
-                    Zero emergency incidents active. All clear.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      {/* Segmented Status Filters */}
+      <div
+        style={{
+          display: 'inline-flex',
+          gap: '0.35rem',
+          padding: '0.3rem',
+          background: '#F3F4F6',
+          borderRadius: 10,
+          border: '1px solid #E5E7EB',
+          marginBottom: '1.25rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        {STATUS_FILTERS.map((tab) => {
+          const isSelected = statusFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              style={{
+                padding: '0.45rem 0.9rem',
+                borderRadius: 8,
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+                fontWeight: isSelected ? 700 : 600,
+                background: isSelected ? '#F59E0B' : 'transparent',
+                color: isSelected ? '#1A1200' : '#4B5563',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              {tab.label}
+              {tab.key === 'ACTIVE' && activeAlerts.length > 0 ? ` (${activeAlerts.length})` : ''}
+            </button>
+          );
+        })}
       </div>
+
+      {/* Emergency Cards List */}
+      {filteredAlerts.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          {filteredAlerts.map((al) => {
+            const isActive = al.status === 'ACTIVE';
+            const isAck = al.status === 'ACKNOWLEDGED';
+            const isResolved = al.status === 'RESOLVED';
+            const hasCoords = al.latitude !== null && al.longitude !== null;
+            const vehicleReg = getVehicleRegistration(al);
+
+            return (
+              <div
+                key={al.id}
+                className="app-card"
+                style={{
+                  marginBottom: 0,
+                  border: isActive ? '1px solid #FCA5A5' : '1px solid #E5E7EB',
+                  borderLeft: isActive ? '4px solid #EF4444' : isAck ? '4px solid #F59E0B' : '4px solid #10B981',
+                  background: isActive ? '#FFFBFB' : '#FFFFFF',
+                }}
+              >
+                {/* Card Header */}
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: '50%',
+                        background: isActive ? '#FEE2E2' : '#F3F4F6',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <User size={18} color={isActive ? '#EF4444' : '#374151'} />
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 800, fontSize: '1rem', color: '#111827' }}>
+                          {al.driverName || 'Driver'}
+                        </span>
+                        <span className="ops-mono" style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+                          #{al.id.slice(0, 8)}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', color: '#4B5563', marginTop: 2 }}>
+                        <Truck size={13} color="#6B7280" />
+                        <span className="ops-mono" style={{ fontWeight: 600 }}>{vehicleReg}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`badge ${isActive ? 'badge-danger' : isAck ? 'badge-warning' : 'badge-success'}`}
+                    style={
+                      isActive
+                        ? { display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: '#FEE2E2', color: '#DC2626', border: '1px solid #FCA5A5' }
+                        : { display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }
+                    }
+                  >
+                    {isActive && (
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          background: '#EF4444',
+                          display: 'inline-block',
+                        }}
+                      />
+                    )}
+                    {al.status}
+                  </span>
+                </div>
+
+                {/* Metadata Row: Timestamp & Coordinates */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.8rem', color: '#4B5563', marginBottom: '0.75rem' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Clock size={14} color="#6B7280" />
+                    <span className="ops-mono">{new Date(al.createdAt).toLocaleString()}</span>
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <MapPin size={14} color={hasCoords ? '#EF4444' : '#9CA3AF'} />
+                    <span className="ops-mono">
+                      {hasCoords ? `${al.latitude!.toFixed(5)}, ${al.longitude!.toFixed(5)}` : 'Coordinates Unavailable'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Distress Message */}
+                <div
+                  style={{
+                    background: '#FFF7ED',
+                    borderLeft: '3px solid #F97316',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: 6,
+                    fontSize: '0.85rem',
+                    fontWeight: 600,
+                    color: '#9A3412',
+                    marginBottom: '0.75rem',
+                  }}
+                >
+                  {al.message}
+                </div>
+
+                {/* Resolution Note */}
+                {al.resolutionNote && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      background: '#ECFDF5',
+                      color: '#047857',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: 6,
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      marginBottom: '0.75rem',
+                    }}
+                  >
+                    <ShieldCheck size={15} />
+                    <span>Resolution: {al.resolutionNote}</span>
+                  </div>
+                )}
+
+                {/* Card Actions */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', paddingTop: '0.5rem', borderTop: '1px solid #F3F4F6' }}>
+                  {hasCoords ? (
+                    <button
+                      type="button"
+                      onClick={() => setMapAlert(al)}
+                      className="btn-secondary"
+                      style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', background: '#1F2937', color: '#FFFFFF', borderColor: '#1F2937' }}
+                    >
+                      <MapPin size={14} />
+                      <span>View on Map</span>
+                    </button>
+                  ) : (
+                    <span className="btn-secondary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', opacity: 0.55, cursor: 'not-allowed' }}>
+                      <MapPin size={14} />
+                      <span>No GPS</span>
+                    </span>
+                  )}
+
+                  {isActive && (
+                    <button
+                      type="button"
+                      onClick={() => handleAcknowledge(al.id)}
+                      className="btn-secondary"
+                      style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', color: '#B45309', borderColor: '#FCD34D', background: '#FEF3C7' }}
+                    >
+                      <Clock size={14} />
+                      <span>Acknowledge</span>
+                    </button>
+                  )}
+
+                  {!isResolved && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResolveAlertId(al.id);
+                        setResolutionNote('');
+                      }}
+                      className="btn-primary"
+                      style={{ padding: '0.35rem 0.75rem', fontSize: '0.78rem', background: '#10B981', borderColor: '#10B981' }}
+                    >
+                      <Check size={14} />
+                      <span>Resolve</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="app-card" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#6B7280' }}>
+          {statusFilter === 'ALL'
+            ? 'Zero emergency incidents active. All clear.'
+            : `No alerts found with status "${statusFilter}".`}
+        </div>
+      )}
 
       {/* Trigger SOS Modal */}
       {showSosModal && (
@@ -315,6 +477,72 @@ export const DemoAlertsScreen: React.FC = () => {
         </div>
       )}
 
+      {/* Map Inspection Modal */}
+      {mapAlert && mapAlert.latitude !== null && mapAlert.longitude !== null && (
+        <div className="modal-overlay">
+          <div className="modal-container" style={{ maxWidth: 640 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#111827', margin: 0 }}>
+                  Emergency Location Inspection
+                </h2>
+                <p style={{ fontSize: '0.8rem', color: '#6B7280', margin: '0.2rem 0 0 0' }}>
+                  {mapAlert.driverName} • {getVehicleRegistration(mapAlert)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMapAlert(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ borderRadius: 10, overflow: 'hidden', border: '1px solid #E5E7EB', marginBottom: '1rem', height: 280 }}>
+              <iframe
+                title="Emergency Location Map"
+                width="100%"
+                height="100%"
+                style={{ border: 0 }}
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${mapAlert.longitude - 0.015}%2C${mapAlert.latitude - 0.015}%2C${mapAlert.longitude + 0.015}%2C${mapAlert.latitude + 0.015}&layer=mapnik&marker=${mapAlert.latitude}%2C${mapAlert.longitude}`}
+              />
+            </div>
+
+            <div style={{ background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 8, padding: '0.75rem 1rem', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#6B7280', fontWeight: 600 }}>Exact Coordinates:</span>
+                <span className="ops-mono" style={{ fontWeight: 700, color: '#111827' }}>
+                  {mapAlert.latitude.toFixed(6)}, {mapAlert.longitude.toFixed(6)}
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#6B7280', fontWeight: 600 }}>Capture Timestamp:</span>
+                <span className="ops-mono" style={{ color: '#111827' }}>
+                  {new Date(mapAlert.createdAt).toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <a
+                href={`https://www.google.com/maps?q=${mapAlert.latitude},${mapAlert.longitude}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={14} />
+                <span>Open in Google Maps</span>
+              </a>
+              <button type="button" onClick={() => setMapAlert(null)} className="btn-primary">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Resolve Alert Modal */}
       {resolveAlertId && (
         <div className="modal-overlay">
@@ -335,9 +563,10 @@ export const DemoAlertsScreen: React.FC = () => {
             <form onSubmit={handleResolveSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
-                  Incident Resolution Note / Action Taken
+                  Incident Resolution Note / Action Taken *
                 </label>
                 <textarea
+                  required
                   rows={3}
                   placeholder="e.g. Roadside mobile repair unit dispatched and tyre replaced. Driver verified safe."
                   value={resolutionNote}

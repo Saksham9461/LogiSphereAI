@@ -9,15 +9,16 @@ import {
   Truck,
   Users,
   Navigation,
-  MapPin,
-  Clock,
+  Map,
+  FileText,
   Wrench,
   Fuel,
   AlertTriangle,
+  ShieldAlert,
   MessageSquare,
   Sparkles,
   Leaf,
-  TrendingUp,
+  BarChart3,
   Menu,
   X,
   Building2,
@@ -49,20 +50,20 @@ interface DemoShellProps {
 }
 
 const DEMO_NAV = [
-  { key: 'dashboard', label: 'Command Console', Icon: LayoutDashboard },
-  { key: 'trips', label: 'Dispatch Operations', Icon: Navigation },
-  { key: 'tracking', label: 'Live GIS Tracking', Icon: MapPin },
-  { key: 'vehicles', label: 'Fleet Vehicles', Icon: Truck },
-  { key: 'drivers', label: 'Driver Operations', Icon: Users },
-  { key: 'add-staff', label: 'Add Staff', Icon: UserPlus },
-  { key: 'attendance', label: 'Attendance & Shifts', Icon: Clock },
-  { key: 'maintenance', label: 'Maintenance Hub', Icon: Wrench },
-  { key: 'fuel-expenses', label: 'Fuel & Expenses', Icon: Fuel },
-  { key: 'carbon', label: 'Carbon Intelligence', Icon: Leaf },
-  { key: 'analytics', label: 'Fleet Analytics', Icon: TrendingUp },
-  { key: 'alerts', label: 'Emergency Alerts', Icon: AlertTriangle },
-  { key: 'ai', label: 'AI Operations Agent', Icon: Sparkles },
-  { key: 'chat', label: 'Team Dispatch Chat', Icon: MessageSquare },
+  { key: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+  { key: 'trips', label: 'Trips', Icon: Map },
+  { key: 'tracking', label: 'Tracking', Icon: Navigation },
+  { key: 'vehicles', label: 'Vehicles', Icon: Truck },
+  { key: 'drivers', label: 'Drivers', Icon: Users },
+  { key: 'add-staff', label: 'Register', Icon: UserPlus },
+  { key: 'attendance', label: 'Attendance', Icon: FileText },
+  { key: 'maintenance', label: 'Maintenance', Icon: Wrench },
+  { key: 'fuel-expenses', label: 'Fuel', Icon: Fuel },
+  { key: 'carbon', label: 'Carbon', Icon: Leaf },
+  { key: 'analytics', label: 'Analytics', Icon: BarChart3 },
+  { key: 'alerts', label: 'Alerts', Icon: ShieldAlert },
+  { key: 'ai', label: 'AI Assistant', Icon: Sparkles },
+  { key: 'chat', label: 'Chat', Icon: MessageSquare },
 ];
 
 export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome }) => {
@@ -414,10 +415,23 @@ export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome 
               <Menu size={20} />
             </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.875rem', minWidth: 0 }}>
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: '#111827',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 180,
+                }}
+              >
+                Hey! Demo Manager
+              </span>
+              <span className="header-breadcrumb-root" style={{ color: '#D1D5DB' }}>|</span>
               <span className="header-breadcrumb-root" style={{ color: '#6B7280' }}>Operations</span>
               <span className="header-breadcrumb-root" style={{ color: '#9CA3AF' }}>/</span>
-              <span style={{ fontWeight: 600, color: '#111827' }}>
+              <span className="header-breadcrumb-root" style={{ fontWeight: 600, color: '#111827' }}>
                 {currentNav.label}
               </span>
             </div>

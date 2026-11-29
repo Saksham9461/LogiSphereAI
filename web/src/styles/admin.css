@@ -27,12 +27,12 @@
 }
 
 /* Admin Login Form Controls */
-.form-group {
+.admin-login-card .form-group {
   display: flex;
   flex-direction: column;
 }
 
-.form-label {
+.admin-login-card .form-label {
   display: block;
   font-size: 0.85rem;
   font-weight: 500;
@@ -41,7 +41,7 @@
   letter-spacing: -0.01em;
 }
 
-.form-input {
+.admin-login-card .form-input {
   width: 100%;
   box-sizing: border-box;
   background: #1e293b;
@@ -54,17 +54,17 @@
   outline: none;
 }
 
-.form-input:focus {
+.admin-login-card .form-input:focus {
   background: #0f172a;
   border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
 }
 
-.form-input::placeholder {
+.admin-login-card .form-input::placeholder {
   color: #64748b;
 }
 
-.form-input:disabled {
+.admin-login-card .form-input:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }

@@ -25,7 +25,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { fleetService } from '../../services/fleetService';
-import { isValidPhoneNumber, isValidEmail, cleanPhoneNumber } from '../../utils/validation';
+import { isValidEmail } from '../../utils/validation';
 
 export interface StaffRoleOption {
   name: string;
@@ -37,6 +37,14 @@ export interface StaffRoleOption {
 }
 
 export const STAFF_ROLES: StaffRoleOption[] = [
+  {
+    name: 'Fleet Manager',
+    value: 'ROLE_MANAGER',
+    code: 'FM-01',
+    color: '#D97706', // amber
+    desc: 'Full operations oversight, staff onboarding, geofence rules & executive authorization.',
+    icon: Users,
+  },
   {
     name: 'Dispatcher',
     value: 'ROLE_DISPATCHER',
@@ -60,14 +68,6 @@ export const STAFF_ROLES: StaffRoleOption[] = [
     color: '#7C3AED', // violet
     desc: 'Fleet fuel expense tracking, logistics cost reconciliation & profitability reporting.',
     icon: TrendingUp,
-  },
-  {
-    name: 'Fleet Manager',
-    value: 'ROLE_MANAGER',
-    code: 'FM-01',
-    color: '#D97706', // amber
-    desc: 'Full operations oversight, staff onboarding, geofence rules & executive authorization.',
-    icon: Users,
   },
 ];
 
@@ -118,33 +118,26 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
     const trimmedPhone = phoneNo.trim();
     const trimmedPassword = password.trim();
 
-    // 1. Full name validation
+    // 1. Full name validation (identical to App/src/screens/SignupScreen.tsx)
     if (!trimmedName || trimmedName.length < 2) {
-      setError('Please enter a valid full name (at least 2 characters).');
+      setError('Please enter a valid full name.');
       return;
     }
 
     // 2. Mobile / Phone validation (identical to App/src/screens/SignupScreen.tsx)
-    if (!trimmedPhone) {
-      setError('Phone number is required.');
-      return;
-    }
-    if (!isValidPhoneNumber(trimmedPhone)) {
-      setError('Please enter a valid 10-digit phone number (e.g. 9876543210 or +91 98765 43210).');
+    const cleanPhone = trimmedPhone.replace(/[\s-]/g, '');
+    if (!cleanPhone || !/^\d{10}$/.test(cleanPhone)) {
+      setError('Please enter a valid 10-digit phone number.');
       return;
     }
 
-    // 3. Email validation
-    if (!trimmedEmail) {
-      setError('Email address is required.');
-      return;
-    }
-    if (!isValidEmail(trimmedEmail)) {
+    // 3. Email validation (identical to App/src/screens/SignupScreen.tsx)
+    if (!trimmedEmail || !isValidEmail(trimmedEmail)) {
       setError('Please enter a valid email address.');
       return;
     }
 
-    // 4. Password validation
+    // 4. Password validation (identical to App/src/screens/SignupScreen.tsx)
     if (!trimmedPassword || trimmedPassword.length < 6) {
       setError('Password must be at least 6 characters long.');
       return;
@@ -155,7 +148,7 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
       const res = await fleetService.registerStaff({
         name: trimmedName,
         email: trimmedEmail,
-        phoneNo: cleanPhoneNumber(trimmedPhone),
+        phoneNo: cleanPhone,
         password: trimmedPassword,
         role: selectedRole,
       });
@@ -163,7 +156,7 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
       setRegisteredStaff({
         name: trimmedName,
         email: trimmedEmail,
-        phoneNo: trimmedPhone,
+        phoneNo: cleanPhone,
         role: selectedRole,
         roleName: activeRoleConfig.name,
         tempPassword: res.temporaryPassword || trimmedPassword,
@@ -222,10 +215,10 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
             </div>
             <div>
               <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-                Register Staff Member
+                Register Staff
               </h1>
               <p style={{ fontSize: '0.85rem', color: '#6B7280', margin: '0.15rem 0 0 0' }}>
-                Add a new dispatcher, safety officer, or manager to LogiSphere AI.
+                Add a new dispatcher, safety officer, or manager to LogiSphere AI
               </p>
             </div>
           </div>
@@ -378,7 +371,7 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#374151' }}>
-                  Temporary Password <span style={{ color: '#EF4444' }}>*</span>
+                  Password <span style={{ color: '#EF4444' }}>*</span>
                 </label>
                 <button
                   type="button"
@@ -471,7 +464,7 @@ export const AddStaffView: React.FC<AddStaffViewProps> = ({ onNavigate }) => {
           <div className="app-card" style={{ padding: '1.5rem', margin: 0 }}>
             <div style={{ marginBottom: '1rem', borderBottom: '1px solid #E5E7EB', paddingBottom: '0.75rem' }}>
               <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#111827', margin: 0 }}>
-                Select Operational Role
+                Role
               </h3>
               <p style={{ fontSize: '0.8rem', color: '#6B7280', margin: '0.2rem 0 0 0' }}>
                 Select the organizational role and permission scope to grant this staff member.

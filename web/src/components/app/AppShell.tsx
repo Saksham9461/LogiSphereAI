@@ -10,15 +10,19 @@ import {
   Truck,
   Users,
   Navigation,
+  Map,
   MapPin,
   Clock,
+  FileText,
   Wrench,
   Fuel,
   AlertTriangle,
+  ShieldAlert,
   MessageSquare,
   Sparkles,
   Leaf,
   TrendingUp,
+  BarChart3,
   Menu,
   X,
   Building2,
@@ -27,10 +31,17 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../stores/authStore';
-import { CanonicalRole, getNavItemsForRole, normalizeRole } from '../../utils/rbac';
+import {
+  CanonicalRole,
+  Permission,
+  getNavItemsForRole,
+  hasPermission,
+  normalizeRole,
+} from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
 import { chatService } from '../../services/chatService';
 import { NotificationBellDropdown } from '../notifications/NotificationBellDropdown';
+import { ConfirmationDialog } from '../common/ConfirmationDialog';
 
 // Icon map for dynamic navigation
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -38,15 +49,19 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Truck,
   Users,
   Navigation,
+  Map,
   MapPin,
   Clock,
+  FileText,
   Wrench,
   Fuel,
   AlertTriangle,
+  ShieldAlert,
   MessageSquare,
   Sparkles,
   Leaf,
   TrendingUp,
+  BarChart3,
   UserPlus,
 };
 
@@ -71,6 +86,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [liveTime, setLiveTime] = useState('');
   const [activeAlertCount, setActiveAlertCount] = useState(0);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
+  const [sosTriggering, setSosTriggering] = useState(false);
+  const [sosFeedback, setSosFeedback] = useState<{ title: string; message: string } | null>(null);
 
   // Resize listener for responsive desktop collapse vs mobile drawer (768px mobile breakpoint)
   useEffect(() => {
@@ -149,6 +167,57 @@ export const AppShell: React.FC<AppShellProps> = ({
   // Derive allowed navigation items from RBAC
   const navItems = getNavItemsForRole(user?.role);
   const canonicalRole = normalizeRole(user?.role);
+  const isDriverSosAllowed =
+    canonicalRole === CanonicalRole.DRIVER && hasPermission(user?.role, Permission.SOS_TRIGGER);
+
+  const handleConfirmTriggerSos = async () => {
+    if (sosTriggering) return;
+    setSosTriggering(true);
+    try {
+      let latitude: number | null = null;
+      let longitude: number | null = null;
+
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 4000,
+              maximumAge: 10000,
+            });
+          });
+          latitude = position.coords.latitude;
+          longitude = position.coords.longitude;
+        } catch {
+          // Proceed without GPS coordinates if browser geolocation is unavailable/denied
+        }
+      }
+
+      await alertService.triggerSOS({
+        latitude,
+        longitude,
+        message: 'Emergency SOS triggered by driver from web console',
+      });
+      setSosConfirmOpen(false);
+      setSosFeedback({
+        title: 'Emergency SOS Dispatched',
+        message:
+          latitude !== null && longitude !== null
+            ? `Your emergency distress signal has been sent with coordinates (${latitude.toFixed(4)}, ${longitude.toFixed(4)}). Fleet managers and dispatchers have been notified.`
+            : 'Your emergency distress signal has been sent to fleet managers and dispatchers immediately.',
+      });
+    } catch (err: unknown) {
+      setSosConfirmOpen(false);
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to dispatch SOS alert. Please retry or call emergency services.';
+      setSosFeedback({
+        title: 'SOS Dispatch Failed',
+        message: errMsg,
+      });
+    } finally {
+      setSosTriggering(false);
+    }
+  };
 
   // Live operational clock (strictly 12-hour format: hh:mm:ss AM/PM)
   useEffect(() => {
@@ -473,11 +542,24 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Menu size={22} />
             </button>
 
-            {/* Breadcrumb */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem' }}>
+            {/* Greeting + Breadcrumb */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.875rem', minWidth: 0 }}>
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: '#111827',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 180,
+                }}
+              >
+                Hey! {user?.name || 'User'}
+              </span>
+              <span className="header-breadcrumb-root" style={{ color: '#D1D5DB' }}>|</span>
               <span className="header-breadcrumb-root" style={{ color: '#6B7280' }}>LogiSphere</span>
               <ChevronRight className="header-breadcrumb-root" size={14} color="#9CA3AF" />
-              <span style={{ fontWeight: 700, color: '#111827', textTransform: 'capitalize' }}>
+              <span className="header-breadcrumb-root" style={{ fontWeight: 700, color: '#111827', textTransform: 'capitalize' }}>
                 {currentRoute.replace(/-/g, ' ')}
               </span>
             </div>
@@ -511,6 +593,35 @@ export const AppShell: React.FC<AppShellProps> = ({
               />
               <span>{liveTime || '12:00:00 AM'}</span>
             </div>
+
+            {/* Persistent Driver Emergency SOS Trigger */}
+            {isDriverSosAllowed && (
+              <button
+                type="button"
+                onClick={() => setSosConfirmOpen(true)}
+                aria-label="Trigger Emergency SOS"
+                title="Trigger Emergency SOS"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  background: '#DC2626',
+                  color: '#FFFFFF',
+                  border: '1px solid #B91C1C',
+                  borderRadius: 999,
+                  padding: '0.38rem 0.85rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.04em',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.35)',
+                  flexShrink: 0,
+                }}
+              >
+                <ShieldAlert size={15} />
+                <span>SOS</span>
+              </button>
+            )}
 
             {/* Active Emergency SOS Alert Pill */}
             {activeAlertCount > 0 && (
@@ -621,7 +732,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => onNavigate('alerts')}
                 className="btn-danger"
-                style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
+                style={{ height: 'auto', padding: '0.35rem 0.75rem', fontSize: '0.8rem', borderRadius: 8 }}
               >
                 Review SOS Alerts
               </button>
@@ -652,6 +763,32 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Main Content Area */}
         <main className="app-content">{children}</main>
       </div>
+
+      {/* Driver Emergency SOS Confirmation & Feedback Dialogs */}
+      <ConfirmationDialog
+        isOpen={sosConfirmOpen}
+        onClose={() => setSosConfirmOpen(false)}
+        onConfirm={handleConfirmTriggerSos}
+        title="Trigger Emergency SOS"
+        message={
+          'Are you sure you want to trigger an Emergency SOS alert?\n\nThis will immediately notify fleet managers and dispatchers with your current location.'
+        }
+        confirmLabel="TRIGGER SOS"
+        cancelLabel="Cancel"
+        tone="danger"
+        loading={sosTriggering}
+      />
+
+      <ConfirmationDialog
+        isOpen={Boolean(sosFeedback)}
+        onClose={() => setSosFeedback(null)}
+        onConfirm={() => setSosFeedback(null)}
+        title={sosFeedback?.title || 'SOS Status'}
+        message={sosFeedback?.message || ''}
+        confirmLabel="Understood"
+        cancelLabel="Close"
+        tone="primary"
+      />
     </div>
   );
 };

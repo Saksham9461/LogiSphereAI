@@ -7,7 +7,6 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
   Search,
-  Filter,
   RefreshCw,
   X,
   CloudSun,
@@ -22,6 +21,7 @@ import { fleetService } from '../../services/fleetService';
 import type { Trip, Vehicle, Driver } from '../../types';
 import { hasPermission, Permission, CanonicalRole, normalizeRole } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
+import { SegmentedControl, StatusBadge } from '../../components/common';
 import {
   searchLocations,
   getPlaceDetails,
@@ -30,6 +30,44 @@ import {
   geocodeAddressFallback,
   type LocationSuggestion,
 } from '../../services/locationData';
+
+const PENDING_STATUSES = new Set(['PENDING_APPROVAL']);
+const ACTIVE_STATUSES = new Set([
+  'IN_TRANSIT',
+  'PICKED_UP',
+  'ARRIVED_AT_PICKUP',
+  'STARTED',
+  'ACCEPTED',
+  'GOING_TO_PICKUP',
+  'ARRIVED_AT_DROP',
+  'ASSIGNED',
+  'DISPATCHED',
+]);
+const COMPLETED_STATUSES = new Set(['DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
+
+const MOBILE_STATUS_LABELS: Record<string, string> = {
+  PICKED_UP: 'Cargo Picked Up',
+  COMPLETED: 'Delivered',
+};
+
+function formatDisplayTripId(id: string): string {
+  if (!id) return '#TRP-1000';
+  const str = String(id).trim();
+
+  if (/^#?trp-?\d{3,6}$/i.test(str)) {
+    return str.toUpperCase().replace(/^#?TRP/, '#TRP').replace('--', '-');
+  }
+
+  const parts = str.split('-');
+  const lastPart = parts[parts.length - 1] || str;
+  const hexNum = parseInt(lastPart.slice(-4), 16);
+  if (!isNaN(hexNum) && hexNum > 0) {
+    const numCode = 1000 + (hexNum % 8999);
+    return `#TRP-${numCode}`;
+  }
+
+  return `#TRP-${lastPart.slice(0, 5).toUpperCase()}`;
+}
 
 export const TripsView: React.FC = () => {
   const { user } = useAuth();
@@ -446,38 +484,47 @@ export const TripsView: React.FC = () => {
     }
   };
 
+  const tabCounts = useMemo(() => {
+    let pending = 0;
+    let active = 0;
+    let completed = 0;
+    for (const t of trips) {
+      const st = String(t.status || '').toUpperCase().trim();
+      if (PENDING_STATUSES.has(st)) pending++;
+      else if (ACTIVE_STATUSES.has(st)) active++;
+      else if (COMPLETED_STATUSES.has(st)) completed++;
+    }
+    return { all: trips.length, pending, active, completed };
+  }, [trips]);
+
   const filteredTrips = useMemo(() => {
+    const q = search.toLowerCase();
     return trips.filter((t) => {
+      const rawId = t.tripID || t.tripid || t.id || '';
+      const displayId = formatDisplayTripId(rawId);
       const matchSearch =
-        (t.tripID || t.tripid || t.id || '').toLowerCase().includes(search.toLowerCase()) ||
-        (t.source || '').toLowerCase().includes(search.toLowerCase()) ||
-        (t.destination || '').toLowerCase().includes(search.toLowerCase()) ||
-        (t.vehicleName || t.vehicleID || '').toLowerCase().includes(search.toLowerCase()) ||
-        (t.driverName || t.driverID || '').toLowerCase().includes(search.toLowerCase());
-      const matchStatus = statusFilter === 'ALL' || t.status === statusFilter;
+        !q ||
+        rawId.toLowerCase().includes(q) ||
+        displayId.toLowerCase().includes(q) ||
+        (t.source || '').toLowerCase().includes(q) ||
+        (t.destination || '').toLowerCase().includes(q) ||
+        (t.vehicleName || t.vehicleID || '').toLowerCase().includes(q) ||
+        (t.driverName || t.driverID || '').toLowerCase().includes(q);
+
+      const st = String(t.status || '').toUpperCase().trim();
+      const matchStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'PENDING' && PENDING_STATUSES.has(st)) ||
+        (statusFilter === 'ACTIVE' && ACTIVE_STATUSES.has(st)) ||
+        (statusFilter === 'COMPLETED' && COMPLETED_STATUSES.has(st));
+
       return matchSearch && matchStatus;
     });
   }, [trips, search, statusFilter]);
 
   const getStatusBadge = (st: string) => {
-    switch (st?.toUpperCase()) {
-      case 'DELIVERED':
-      case 'COMPLETED':
-        return <span className="badge badge-success">Delivered</span>;
-      case 'IN_TRANSIT':
-      case 'GOING_TO_PICKUP':
-      case 'ARRIVED_AT_PICKUP':
-      case 'PICKED_UP':
-      case 'ARRIVED_AT_DROP':
-        return <span className="badge badge-warning">In Transit</span>;
-      case 'ACCEPTED':
-      case 'DISPATCHED':
-        return <span className="badge badge-info">Accepted</span>;
-      case 'CANCELLED':
-        return <span className="badge badge-danger">Cancelled</span>;
-      default:
-        return <span className="badge badge-neutral">{st?.replace(/_/g, ' ')}</span>;
-    }
+    const key = String(st || '').toUpperCase().trim();
+    return <StatusBadge status={st} label={MOBILE_STATUS_LABELS[key]} />;
   };
 
   return (
@@ -493,7 +540,7 @@ export const TripsView: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Trip Dispatcher & Tracking
+            {isDriver ? 'My Trips' : 'Trips'}
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
             Active route dispatches, cargo manifests, and predictive delay intelligence.
@@ -548,27 +595,16 @@ export const TripsView: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Filter size={15} color="#6B7280" />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              style={{
-                padding: '0.5rem 0.75rem',
-                borderRadius: 8,
-                border: '1px solid #D1D5DB',
-                fontSize: '0.875rem',
-                background: '#FFFFFF',
-                outline: 'none',
-              }}
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="ACCEPTED">Accepted</option>
-              <option value="IN_TRANSIT">In Transit</option>
-              <option value="DELIVERED">Delivered</option>
-              <option value="CANCELLED">Cancelled</option>
-            </select>
-          </div>
+          <SegmentedControl
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: 'ALL', label: 'All Trips', count: tabCounts.all },
+              { value: 'PENDING', label: 'Pending Approval', count: tabCounts.pending },
+              { value: 'ACTIVE', label: 'Active Trips', count: tabCounts.active },
+              { value: 'COMPLETED', label: 'Completed', count: tabCounts.completed },
+            ]}
+          />
         </div>
       </div>
 
@@ -600,7 +636,7 @@ export const TripsView: React.FC = () => {
                   return (
                     <tr key={tId}>
                       <td className="ops-mono" style={{ fontWeight: 700, color: '#B45309' }}>
-                        #{tId.slice(0, 10)}
+                        {formatDisplayTripId(tId)}
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}>
@@ -1092,7 +1128,7 @@ export const TripsView: React.FC = () => {
                     AI Delay Risk & Weather Forecast
                   </h3>
                   <div className="ops-mono" style={{ fontSize: '0.75rem', color: '#6B7280' }}>
-                    Trip #{insightTrip.tripID || insightTrip.tripid || insightTrip.id}
+                    Trip {formatDisplayTripId(insightTrip.tripID || insightTrip.tripid || insightTrip.id)}
                   </div>
                 </div>
               </div>

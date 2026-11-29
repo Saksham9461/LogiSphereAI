@@ -3,7 +3,7 @@
 // 100% Symmetrical with ProfileView.tsx layout, equal-height columns & styling
 // ==============================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Shield,
   Building2,
@@ -13,6 +13,11 @@ import {
   LogOut,
 } from 'lucide-react';
 import { FullScreenLoader } from '../../../components/Loader';
+import {
+  evaluatePasswordChecks,
+  isPasswordValid,
+  PasswordRequirements,
+} from '../../../components/PasswordRequirements';
 
 interface DemoProfileScreenProps {
   onSignOut?: () => void;
@@ -26,17 +31,27 @@ export const DemoProfileScreen: React.FC<DemoProfileScreenProps> = ({ onSignOut 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const checks = useMemo(
+    () => evaluatePasswordChecks(newPassword, confirmPassword),
+    [newPassword, confirmPassword]
+  );
+  const isValid = isPasswordValid(checks);
+
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMessage(null);
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters long');
+    if (!oldPassword) {
+      setError('Please enter your current password');
       return;
     }
     if (newPassword !== confirmPassword) {
       setError('New passwords do not match');
+      return;
+    }
+    if (!isValid) {
+      setError('Please ensure all password security requirements are met');
       return;
     }
 
@@ -210,7 +225,7 @@ export const DemoProfileScreen: React.FC<DemoProfileScreenProps> = ({ onSignOut 
 
             <div>
               <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
-                New Password (minimum 6 characters) *
+                New Password (minimum 8 characters) *
               </label>
               <input
                 type="password"
@@ -233,6 +248,8 @@ export const DemoProfileScreen: React.FC<DemoProfileScreenProps> = ({ onSignOut 
                 style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem' }}
               />
             </div>
+
+            <PasswordRequirements checks={checks} />
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
               <button type="submit" className="btn-primary" disabled={submitting}>

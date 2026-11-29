@@ -44,6 +44,7 @@ export const trackingService = {
       isLive: Boolean(item.isLive ?? true),
       freshness: item.freshness || 'LIVE',
       lastUpdated: item.lastUpdated || item.updatedAt || new Date().toISOString(),
+      eta: item.eta || item.destinationEta || undefined,
     }));
   },
 

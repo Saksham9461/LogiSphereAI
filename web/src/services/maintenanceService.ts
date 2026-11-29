@@ -16,6 +16,56 @@ export interface MaintenanceForecastItem {
   predictedServiceDate?: string;
 }
 
+export interface MaintenanceForecastData {
+  nextMonth?: string;
+  nextMonthLabel?: string;
+  forecastMonth?: string;
+  forecastBudget: number;
+  currency?: string;
+  forecastRange: {
+    min: number;
+    max: number;
+  };
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  confidenceScore?: number;
+  methodology?: string;
+  historicalMonthly: Array<{
+    month: string;
+    monthLabel?: string;
+    actualCost: number;
+    serviceCount: number;
+    isProjected?: boolean;
+  }>;
+  vehicleProjections: Array<{
+    vehicleID: string;
+    vehicleName?: string;
+    name?: string;
+    registrationNumber: string;
+    type?: string;
+    projectedNextMonthCost?: number;
+    estimatedNextMonthCost?: number;
+    riskLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+    totalHistoricalCost: number;
+    recent90DaysCost?: number;
+    recentCost90Days?: number;
+    recent90DaysVisits?: number;
+    recentVisitCount90Days?: number;
+    evidenceReasons?: string[];
+    primaryCostDrivers?: string[];
+    suggestedAction?: string;
+  }>;
+  aiExplanation: {
+    source: string;
+    summary?: string;
+    executiveSummary?: string;
+    costDrivers?: string[];
+    actionableSuggestions?: string[];
+    budgetRecommendations?: string[];
+    riskSummary?: string;
+  };
+  dataQualityIndicator?: string;
+}
+
 export const maintenanceService = {
   async getMaintenance(): Promise<MaintenanceRecord[]> {
     const response = await apiClient.get('/api/maintenance');
@@ -97,5 +147,19 @@ export const maintenanceService = {
     if (Array.isArray(data?.forecast)) return data.forecast;
     if (Array.isArray(data?.vehicles)) return data.vehicles;
     return [];
+  },
+
+  async getMaintenanceForecastData(): Promise<MaintenanceForecastData | null> {
+    const response = await apiClient.get('/api/analytics/maintenance-forecast');
+    const payload = response.data?.data || response.data?.serviceResult || response.data;
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      ('forecastBudget' in payload || 'vehicleProjections' in payload || 'historicalMonthly' in payload)
+    ) {
+      return payload as MaintenanceForecastData;
+    }
+    return null;
   },
 };

@@ -5,7 +5,11 @@
 // ==============================================================================
 
 import { apiClient, getApiBaseUrl } from './apiClient';
-import type { AttendanceStatusResponse, AttendanceRecord } from '../types';
+import type {
+  AttendanceStatusResponse,
+  AttendanceRecord,
+  GroupedAttendanceReportResponse,
+} from '../types';
 
 export const attendanceService = {
   async getStatus(): Promise<AttendanceStatusResponse> {
@@ -64,6 +68,7 @@ export const attendanceService = {
 
   async getAttendanceReport(filters?: {
     search?: string;
+    status?: string;
     startDate?: string;
     endDate?: string;
     page?: number;
@@ -77,6 +82,36 @@ export const attendanceService = {
     if (Array.isArray(data?.records)) return data.records;
     if (Array.isArray(data?.history)) return data.history;
     return [];
+  },
+
+  async getGroupedReport(filters?: {
+    search?: string;
+    status?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<GroupedAttendanceReportResponse> {
+    const params: Record<string, any> = {};
+    if (filters?.search?.trim()) params.search = filters.search.trim();
+    if (filters?.status && filters.status !== 'ALL') params.status = filters.status;
+    if (filters?.startDate) params.startDate = filters.startDate;
+    if (filters?.endDate) params.endDate = filters.endDate;
+    if (filters?.page) params.page = filters.page;
+    if (filters?.limit) params.limit = filters.limit;
+
+    const response = await apiClient.get('/api/attendance/report', { params });
+    const payload = response.data?.data || response.data?.serviceResult || response.data || {};
+
+    return {
+      items: Array.isArray(payload.items) ? payload.items : [],
+      metrics: payload.metrics || null,
+      total: Number(payload.total || 0),
+      page: Number(payload.page || 1),
+      totalPages: Number(payload.totalPages || 1),
+      isManager: Boolean(payload.isManager),
+      userRole: payload.userRole || '',
+    };
   },
 
   async exportReportPdf(filters?: Record<string, any>): Promise<Blob> {

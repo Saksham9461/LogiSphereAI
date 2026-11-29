@@ -139,9 +139,10 @@ export const FuelExpenseView: React.FC = () => {
     }
   };
 
-  const totalFuelCost = fuelLogs.reduce((s, f) => s + (f.cost || 0), 0);
-  const totalLiters = fuelLogs.reduce((s, f) => s + (f.liters || 0), 0);
-  const totalExpenses = expenses.reduce((s, e) => s + (e.total || 0), 0);
+  const totalFuelCost = fuelLogs.reduce((s, f) => s + (Number(f.cost) || 0), 0);
+  const totalLiters = fuelLogs.reduce((s, f) => s + (Number(f.liters) || 0), 0);
+  const maintTotal = expenses.reduce((s, e) => s + (Number(e.maint) || 0), 0);
+  const combinedOperationalTotal = totalFuelCost + maintTotal;
 
   return (
     <div>
@@ -156,14 +157,14 @@ export const FuelExpenseView: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            Fuel & Operational Expenses
+            Fuel & Expenses
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
-            Fuel refill telemetry, toll/maint disbursements, and tax-ready PDF accounting.
+            Audit fleet refueling & operating costs
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={fetchData}
@@ -182,14 +183,14 @@ export const FuelExpenseView: React.FC = () => {
             </button>
           )}
 
-          {activeTab === 'fuel' && canCreateFuel && (
+          {canCreateFuel && (
             <button type="button" onClick={() => setShowFuelModal(true)} className="btn-primary">
               <Plus size={16} />
-              <span>Log Fuel Refill</span>
+              <span>Log Fuel</span>
             </button>
           )}
 
-          {activeTab === 'expenses' && canCreateExpense && (
+          {canCreateExpense && (
             <button type="button" onClick={() => setShowExpenseModal(true)} className="btn-primary">
               <Plus size={16} />
               <span>Record Expense</span>
@@ -204,30 +205,30 @@ export const FuelExpenseView: React.FC = () => {
         </div>
       )}
 
-      {/* KPI Cards Strip */}
+      {/* Operational Summary Pills */}
       <div className="kpi-grid">
         <div className="kpi-card">
-          <span className="kpi-label">Total Fuel Purchases</span>
+          <span className="kpi-label">Fuel Total</span>
           <div className="kpi-value" style={{ color: '#111827' }}>
-            ₹{totalFuelCost.toLocaleString()}
+            ₹{totalFuelCost.toLocaleString('en-IN')}
           </div>
-          <span className="kpi-meta">{fuelLogs.length} logged fill-ups</span>
+          <span className="kpi-meta">{fuelLogs.length} logged fill-ups • {totalLiters.toLocaleString('en-IN')} L</span>
         </div>
 
         <div className="kpi-card">
-          <span className="kpi-label">Total Fuel Volume</span>
-          <div className="kpi-value" style={{ color: '#F59E0B' }}>
-            {totalLiters.toLocaleString()} L
-          </div>
-          <span className="kpi-meta">Across active commercial fleet</span>
-        </div>
-
-        <div className="kpi-card">
-          <span className="kpi-label">Disbursements & Expenses</span>
+          <span className="kpi-label">Maintenance Total</span>
           <div className="kpi-value" style={{ color: '#3B82F6' }}>
-            ₹{totalExpenses.toLocaleString()}
+            ₹{maintTotal.toLocaleString('en-IN')}
           </div>
-          <span className="kpi-meta">Tolls, maintenance, and fees</span>
+          <span className="kpi-meta">Across {expenses.length} expense records</span>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-label">Combined Operational Total</span>
+          <div className="kpi-value" style={{ color: '#F59E0B' }}>
+            ₹{combinedOperationalTotal.toLocaleString('en-IN')}
+          </div>
+          <span className="kpi-meta">Fuel Total + Maintenance Total</span>
         </div>
       </div>
 

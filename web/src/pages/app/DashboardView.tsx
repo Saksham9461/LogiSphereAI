@@ -3,7 +3,7 @@
 // Role-aware operational metrics from GET /api/dashboard/summary & GET /api/analytics
 // ==============================================================================
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Navigation,
   Clock,
@@ -14,6 +14,12 @@ import {
   RefreshCw,
   LogOut,
   CheckCircle2,
+  Truck,
+  Wrench,
+  Users,
+  ListChecks,
+  ShieldCheck,
+  History,
 } from 'lucide-react';
 import { useAuth } from '../../stores/authStore';
 import { dashboardService } from '../../services/dashboardService';
@@ -23,6 +29,7 @@ import { attendanceService } from '../../services/attendanceService';
 import type { Vehicle, Driver, AttendanceStatusResponse } from '../../types';
 import { CanonicalRole, normalizeRole } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
+import { StatCard, FilterChip, SearchInput } from '../../components/common';
 
 interface DashboardViewProps {
   onNavigate: (route: string) => void;
@@ -43,6 +50,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [clockFeedback, setClockFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [currentCoords, setCurrentCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [vehicleType, setVehicleType] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   // Request HTML5 GPS coordinates for geofenced shift clock in/out
   useEffect(() => {
@@ -230,6 +240,75 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     };
   };
 
+  const getTripVehicleType = (trip: any): string => {
+    const rawId = String(trip.vehicleID || trip.vehicleid || '').trim().toLowerCase();
+    const match = vehicles.find((v) => {
+      const vid = String(v.id || v.vehicleID || '').toLowerCase();
+      const vreg = String(v.registrationNumber || v.reg || '').toLowerCase();
+      return (vid && vid === rawId) || (vreg && vreg === rawId);
+    });
+    const rawType = match?.type || trip.type || 'Van';
+    return rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase();
+  };
+
+  const getNormalizedTripStatus = (rawStatus?: string): string => {
+    const upper = String(rawStatus || 'DRAFT').toUpperCase();
+    if (['DELIVERED', 'COMPLETED'].includes(upper)) return 'Completed';
+    if (
+      [
+        'ON_TRIP',
+        'ON TRIP',
+        'DISPATCHED',
+        'ACCEPTED',
+        'ASSIGNED',
+        'GOING_TO_PICKUP',
+        'ARRIVED_AT_PICKUP',
+        'PICKED_UP',
+        'IN_TRANSIT',
+        'ARRIVED_AT_DROP',
+      ].includes(upper)
+    ) {
+      return 'On Trip';
+    }
+    if (['PENDING_APPROVAL', 'PENDING'].includes(upper)) return 'Dispatched';
+    if (['REJECTED', 'CANCELLED'].includes(upper)) return 'Cancelled';
+    return 'Draft';
+  };
+
+  const filteredRecentTrips = useMemo(() => {
+    const list = data?.recentTrips || [];
+    const searchLower = search.trim().toLowerCase();
+
+    return list.filter((trip: any) => {
+      const vInfo = getVehicleInfo(trip);
+      const dInfo = getDriverInfo(trip);
+      const tripId = String(trip.tripID || trip.tripid || trip.id || '').toLowerCase();
+      const displayStatus = getNormalizedTripStatus(trip.status);
+      const tripType = getTripVehicleType(trip);
+
+      const matchesSearch =
+        !searchLower ||
+        tripId.includes(searchLower) ||
+        vInfo.name.toLowerCase().includes(searchLower) ||
+        (vInfo.plate || '').toLowerCase().includes(searchLower) ||
+        dInfo.name.toLowerCase().includes(searchLower) ||
+        displayStatus.toLowerCase().includes(searchLower) ||
+        String(trip.source || '').toLowerCase().includes(searchLower) ||
+        String(trip.destination || '').toLowerCase().includes(searchLower);
+
+      const matchesType =
+        vehicleType === 'All' || tripType.toLowerCase() === vehicleType.toLowerCase();
+
+      const matchesStatus =
+        statusFilter === 'All' ||
+        displayStatus === statusFilter ||
+        (statusFilter === 'On Trip' &&
+          (displayStatus === 'Dispatched' || displayStatus === 'On Trip'));
+
+      return matchesSearch && matchesType && matchesStatus;
+    });
+  }, [data?.recentTrips, search, vehicleType, statusFilter, vehicles, drivers]);
+
   return (
     <div>
       {/* Full-Screen Loader matching App/ while data is loading */}
@@ -254,10 +333,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       <div className="dashboard-header-bar">
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-            {isDriver ? 'Driver Operations Portal' : 'Fleet Operations Command Console'}
+            Dashboard
           </h1>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
-            Real-time telematics, status breakdown, and active dispatch pipeline.
+            Real-time telematics, status breakdown, and recent trip pipeline.
           </p>
         </div>
 
@@ -376,6 +455,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
+      {/* Mobile-Aligned Search & Filter Chips */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '0.75rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <div style={{ flex: '1 1 260px', minWidth: 220 }}>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search trips, drivers, vehicles..."
+            ariaLabel="Search trips, drivers, vehicles"
+          />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <FilterChip
+            label="Type"
+            value={vehicleType}
+            onChange={setVehicleType}
+            options={['All', 'Van', 'Truck', 'Mini']}
+          />
+          <FilterChip
+            label="Status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={['All', 'On Trip', 'Completed', 'Dispatched', 'Draft']}
+          />
+        </div>
+      </div>
+
       {/* Senior Developer Custom Loader matching App */}
       {loading && !data && (
         <div className="app-card" style={{ padding: '3.5rem 1.5rem', textAlign: 'center' }}>
@@ -392,39 +505,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {isDriver && data && 'isDriver' in data && data.isDriver && (
         <div>
           <div className="kpi-grid">
-            <div className="kpi-card">
-              <span className="kpi-label">Active Assigned Trips</span>
-              <div className="kpi-value" style={{ color: '#F59E0B' }}>
-                {data.activeTrips}
-              </div>
-              <span className="kpi-meta">Currently in progress</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Completed Deliveries</span>
-              <div className="kpi-value" style={{ color: '#10B981' }}>
-                {data.tripsCompleted}
-              </div>
-              <span className="kpi-meta">Lifetime trips logged</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Driver Safety Score</span>
-              <div className="kpi-value" style={{ color: '#3B82F6' }}>
-                {data.safetyScore}%
-              </div>
-              <span className="kpi-meta">AI telematics rating</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">Duty Status</span>
-              <div className="kpi-value" style={{ fontSize: '1.3rem', color: '#111827' }}>
-                {isClockedIn ? 'ON DUTY' : (data.status || 'OFF DUTY')}
-              </div>
-              <span className="kpi-meta">
-                {isClockedIn ? `Clocked in ${activeShift?.clockInTime || ''}` : 'Shift status'}
-              </span>
-            </div>
+            <StatCard
+              label="Active Trips"
+              value={data.activeTrips}
+              accentColor="#14B8A6"
+              icon={<ListChecks size={18} />}
+              subtitle="Currently in progress"
+            />
+            <StatCard
+              label="Completed Trips"
+              value={data.tripsCompleted}
+              accentColor="#22C55E"
+              icon={<CheckCircle2 size={18} />}
+              subtitle="Lifetime trips logged"
+            />
+            <StatCard
+              label="Safety Score"
+              value={`${data.safetyScore}/100`}
+              accentColor="#F59E0B"
+              icon={<ShieldCheck size={18} />}
+              subtitle="AI telematics rating"
+            />
+            <StatCard
+              label="Duty Status"
+              value={isClockedIn ? 'ON DUTY' : (data.status || 'OFF DUTY')}
+              accentColor="#8B5CF6"
+              icon={<History size={18} />}
+              subtitle={isClockedIn ? `Clocked in ${activeShift?.clockInTime || ''}` : 'Shift status'}
+            />
           </div>
 
           {/* Quick Action Navigation */}
@@ -548,49 +656,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {/* Fleet Manager / Dispatcher / Safety / Finance Dashboard */}
       {!isDriver && data && (
         <div>
-          {/* Executive KPI Grid */}
+          {/* Executive KPI Grid (4 mobile-aligned StatCards) */}
           <div className="kpi-grid">
-            <div className="kpi-card">
-              <span className="kpi-label">Active Fleet</span>
-              <div className="kpi-value" style={{ color: '#111827' }}>
-                {(data as any).activeVehicles ?? 0}
-              </div>
-              <span className="kpi-meta">
-                <span style={{ color: '#10B981', fontWeight: 700 }}>{(data as any).availableVehicles ?? 0}</span> ready for dispatch
-              </span>
-            </div>
+            <StatCard
+              label="Total Vehicles"
+              value={(data as any).activeVehicles ?? 0}
+              accentColor="#14B8A6"
+              icon={<Truck size={18} />}
+              subtitle={`${(data as any).availableVehicles ?? 0} ready for dispatch`}
+            />
 
-            <div className="kpi-card">
-              <span className="kpi-label">Active Dispatches</span>
-              <div className="kpi-value" style={{ color: '#F59E0B' }}>
-                {(data as any).activeTrips ?? 0}
-              </div>
-              <span className="kpi-meta">Vehicles on route</span>
-            </div>
+            <StatCard
+              label="On Trip"
+              value={(data as any).activeTrips ?? 0}
+              accentColor="#14B8A6"
+              icon={<ListChecks size={18} />}
+              subtitle="Vehicles on route"
+            />
 
-            <div className="kpi-card">
-              <span className="kpi-label">Drivers On Duty</span>
-              <div className="kpi-value" style={{ color: '#3B82F6' }}>
-                {(data as any).driversOnDuty ?? 0}
-              </div>
-              <span className="kpi-meta">Geofenced clocked-in</span>
-            </div>
+            <StatCard
+              label="Maintenance"
+              value={String((data as any).vehiclesInMaintenance ?? 0).padStart(2, '0')}
+              accentColor="#F59E0B"
+              icon={<Wrench size={18} />}
+              subtitle="Service inspection"
+            />
 
-            <div className="kpi-card">
-              <span className="kpi-label">Fleet Utilization</span>
-              <div className="kpi-value" style={{ color: '#10B981' }}>
-                {(data as any).fleetUtilization ?? 0}%
-              </div>
-              <span className="kpi-meta">Capacity deployed</span>
-            </div>
-
-            <div className="kpi-card">
-              <span className="kpi-label">In Maintenance Shop</span>
-              <div className="kpi-value" style={{ color: '#EF4444' }}>
-                {(data as any).vehiclesInMaintenance ?? 0}
-              </div>
-              <span className="kpi-meta">Service inspection</span>
-            </div>
+            <StatCard
+              label="Active Drivers"
+              value={(data as any).driversOnDuty ?? 0}
+              accentColor="#22C55E"
+              icon={<Users size={18} />}
+              subtitle={`${(data as any).fleetUtilization ?? 0}% fleet utilization`}
+            />
           </div>
 
           {/* Fleet Status Breakdown & Quick Action Strip */}
@@ -680,7 +778,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="app-card-header">
           <div className="app-card-title">
             <Navigation size={18} color="#F59E0B" />
-            <span>Recent Trip Dispatches</span>
+            <span>
+              {search
+                ? `Search Results (${filteredRecentTrips.length})`
+                : isDriver
+                ? 'My Assigned Trips'
+                : 'Recent Trips'}
+            </span>
           </div>
           <button
             type="button"
@@ -693,7 +797,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </button>
         </div>
 
-        {data?.recentTrips && data.recentTrips.length > 0 ? (
+        {filteredRecentTrips.length > 0 ? (
           <div className="data-table-container">
             <table className="data-table">
               <thead>
@@ -707,7 +811,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </tr>
               </thead>
               <tbody>
-                {data.recentTrips.slice(0, 5).map((trip) => {
+                {filteredRecentTrips.slice(0, 5).map((trip) => {
                   const isDelivered = trip.status === 'DELIVERED' || trip.status === 'COMPLETED';
                   const isTransit = trip.status === 'IN_TRANSIT' || trip.status === 'DISPATCHED';
 
@@ -798,7 +902,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '2rem', color: '#6B7280', fontSize: '0.875rem' }}>
-            No recent trip dispatches recorded yet for this organization.
+            {search
+              ? `We couldn't find any trips matching "${search}".`
+              : vehicleType !== 'All' || statusFilter !== 'All'
+              ? 'No trips match your current filter settings.'
+              : 'No recent trips recorded yet for this organization.'}
           </div>
         )}
       </div>

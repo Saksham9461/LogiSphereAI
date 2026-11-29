@@ -53,8 +53,8 @@ export const DemoAnalyticsScreen: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <TrendingUp size={24} color="#F59E0B" />
-            <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0 }}>
-              Fleet Analytics & KPI Intelligence
+            <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: 0, letterSpacing: '-0.02em' }}>
+              Analytics
             </h1>
           </div>
           <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: '0.25rem 0 0 0' }}>
@@ -74,28 +74,26 @@ export const DemoAnalyticsScreen: React.FC = () => {
       </div>
 
       {/* KPI Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
+      <div className="kpi-grid" style={{ marginBottom: '0.75rem' }}>
         {kpis.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
             <div
               key={idx}
+              className="kpi-card"
               style={{
-                background: '#FFFFFF',
-                border: '1px solid #E5E7EB',
                 borderLeft: `4px solid ${kpi.accent}`,
-                borderRadius: 10,
+                borderRadius: 12,
                 padding: '1.15rem 1.25rem',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <span className="kpi-label" style={{ marginBottom: 0 }}>
                   {kpi.label}
                 </span>
                 <IconComp size={16} color={kpi.accent} />
               </div>
-              <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#111827', letterSpacing: '-0.02em' }}>
+              <div className="kpi-value" style={{ letterSpacing: '-0.02em' }}>
                 {kpi.value}
               </div>
             </div>
@@ -103,8 +101,8 @@ export const DemoAnalyticsScreen: React.FC = () => {
         })}
       </div>
 
-      <div style={{ fontSize: '0.75rem', color: '#6B7280', marginBottom: '1.75rem', fontStyle: 'italic', paddingLeft: '0.25rem' }}>
-        ROI Formula = (Revenue - (Maintenance + Fuel)) / Acquisition Cost
+      <div style={{ fontSize: '0.75rem', color: '#6B7280', marginBottom: '1.5rem', fontStyle: 'italic', paddingLeft: '0.25rem' }}>
+        ROI = (Revenue - (Maintenance + Fuel)) / Acquisition Cost
       </div>
 
       {/* Section: Monthly Revenue Chart */}
@@ -116,10 +114,21 @@ export const DemoAnalyticsScreen: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', gap: '1rem', height: 220, paddingTop: '1.5rem', paddingBottom: '0.5rem', minWidth: 320 }}>
+        <div style={{ padding: '1rem 0', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'space-around',
+              gap: '1rem',
+              height: 220,
+              padding: '1rem 0.5rem 0 0.5rem',
+              borderBottom: '1px solid #E5E7EB',
+              minWidth: 320,
+            }}
+          >
           {monthlyRevenue.map((item) => {
-            const heightPct = Math.round((item.revenue / maxRevenue) * 100);
+            const heightPct = Math.min(100, Math.max(10, (item.revenue / (maxRevenue * 1.15)) * 100));
             return (
               <div
                 key={item.month}
@@ -130,23 +139,23 @@ export const DemoAnalyticsScreen: React.FC = () => {
                   flex: 1,
                   height: '100%',
                   justifyContent: 'flex-end',
-                  gap: '0.5rem',
+                  maxWidth: 72,
                 }}
               >
-                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#4B5563' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#374151', marginBottom: '0.4rem' }}>
                   ₹{(item.revenue / 1000).toFixed(0)}k
                 </span>
                 <div
                   style={{
                     width: '100%',
-                    maxWidth: 48,
                     height: `${heightPct}%`,
                     background: 'linear-gradient(180deg, #F59E0B 0%, #D97706 100%)',
-                    borderRadius: '4px 4px 0 0',
-                    transition: 'height 0.4s ease-out',
+                    borderRadius: '6px 6px 0 0',
+                    transition: 'height 0.3s ease',
+                    minHeight: 12,
                   }}
                 />
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#111827' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#6B7280', marginTop: '0.6rem' }}>
                   {item.month}
                 </span>
               </div>
@@ -161,26 +170,27 @@ export const DemoAnalyticsScreen: React.FC = () => {
         <div className="app-card-header">
           <div className="app-card-title">
             <Fuel size={18} color="#F59E0B" />
-            <span>Highest Operational Cost Vehicles</span>
+            <span>Top Costliest Vehicles</span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem', padding: '0.5rem 0' }}>
           {costliestVehicles.map((veh) => {
-            const pct = Math.round((veh.cost / maxCost) * 100);
+            const pct = Math.min(100, Math.max(6, (veh.cost / maxCost) * 100));
             return (
-              <div key={veh.name}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
+              <div key={veh.name} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem' }}>
                   <span style={{ fontWeight: 700, color: '#111827' }}>{veh.name}</span>
-                  <span style={{ fontWeight: 800, color: '#111827' }}>₹{veh.cost.toLocaleString()}</span>
+                  <span className="ops-mono" style={{ fontWeight: 700, color: '#111827' }}>₹{veh.cost.toLocaleString()}</span>
                 </div>
-                <div style={{ height: 8, background: '#F3F4F6', borderRadius: 999, overflow: 'hidden' }}>
+                <div style={{ height: 10, background: '#F3F4F6', borderRadius: 999, overflow: 'hidden' }}>
                   <div
                     style={{
                       height: '100%',
                       width: `${pct}%`,
                       background: veh.color,
                       borderRadius: 999,
+                      transition: 'width 0.4s ease',
                     }}
                   />
                 </div>
