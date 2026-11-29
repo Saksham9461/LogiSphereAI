@@ -35,6 +35,8 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   ARRIVED_AT_PICKUP: { label: 'Arrived at Pickup', color: '#BE185D', bg: '#FCE7F3', border: '#FBCFE8' },
   PICKED_UP: { label: 'Picked Up', color: '#1D4ED8', bg: '#DBEAFE', border: '#BFDBFE' },
   IN_TRANSIT: { label: 'In Transit', color: '#1E40AF', bg: '#DBEAFE', border: '#BFDBFE' },
+  INTERRUPTED: { label: 'Breakdown / Interrupted', color: '#9F1239', bg: '#FFE4E6', border: '#FECDD3' },
+  BREAKDOWN: { label: 'Breakdown', color: '#9F1239', bg: '#FFE4E6', border: '#FECDD3' },
   ARRIVED_AT_DROP: { label: 'Arrived at Drop', color: '#047857', bg: '#D1FAE5', border: '#A7F3D0' },
   DELIVERED: { label: 'Delivered', color: '#15803D', bg: '#DCFCE7', border: '#BBF7D0' },
   COMPLETED: { label: 'Completed', color: '#15803D', bg: '#DCFCE7', border: '#BBF7D0' },

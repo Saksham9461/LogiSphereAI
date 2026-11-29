@@ -63,6 +63,9 @@ export const attendanceService = {
   }): Promise<any> {
     const response = await apiClient.post('/api/attendance/clock-in', payload);
     operationalCache.invalidate(['attendance:', 'dashboard:']);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('logisphere:attendance-changed', { detail: { clockedIn: true } }));
+    }
     return response.data?.data || response.data?.serviceResult || response.data;
   },
 
@@ -72,6 +75,9 @@ export const attendanceService = {
   }): Promise<any> {
     const response = await apiClient.post('/api/attendance/clock-out', payload);
     operationalCache.invalidate(['attendance:', 'dashboard:']);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('logisphere:attendance-changed', { detail: { clockedIn: false } }));
+    }
     return response.data?.data || response.data?.serviceResult || response.data;
   },
 

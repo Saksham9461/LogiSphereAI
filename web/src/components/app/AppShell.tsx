@@ -39,11 +39,13 @@ import {
   normalizeRole,
 } from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
+import { attendanceService } from '../../services/attendanceService';
 import { chatService } from '../../services/chatService';
 import { sosSyncWorker } from '../../services/sosSyncWorker';
 import { operationalCache } from '../../utils/memoryCache';
 import { NotificationBellDropdown } from '../notifications/NotificationBellDropdown';
 import { ConfirmationDialog } from '../common/ConfirmationDialog';
+import { Modal } from '../common/Modal';
 
 // Icon map for dynamic navigation
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -91,6 +93,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
   const [sosTriggering, setSosTriggering] = useState(false);
   const [sosFeedback, setSosFeedback] = useState<{ title: string; message: string } | null>(null);
+  const [clockInStatus, setClockInStatus] = useState<'loading' | 'clocked_in' | 'not_clocked_in'>('loading');
+  const [showClockInRequiredModal, setShowClockInRequiredModal] = useState(false);
 
   // Resize listener for responsive desktop collapse vs mobile drawer (768px mobile breakpoint)
   useEffect(() => {
@@ -280,7 +284,58 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
   }, []);
 
+  // Track attendance clock-in state to enforce mobile-equivalent module gate
+  useEffect(() => {
+    let active = true;
+    const loadAttendance = async () => {
+      try {
+        const res = await attendanceService.getStatus();
+        if (active) {
+          setClockInStatus(res.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        }
+      } catch {
+        // Keep current/loading state if network check fails
+      }
+    };
+    loadAttendance();
+
+    const onAttendanceChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.clockedIn === 'boolean') {
+        setClockInStatus(detail.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        if (detail.clockedIn) {
+          setShowClockInRequiredModal(false);
+        }
+      } else {
+        loadAttendance();
+      }
+    };
+    window.addEventListener('logisphere:attendance-changed', onAttendanceChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('logisphere:attendance-changed', onAttendanceChanged);
+    };
+  }, [user?.id]);
+
+  // Screens always accessible regardless of clock-in state (matching mobile CustomTabBar)
+  const CLOCK_IN_EXEMPT = new Set(['dashboard', 'profile']);
+
+  // Guard direct URL hash navigation when user is not clocked in
+  useEffect(() => {
+    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(currentRoute)) {
+      setShowClockInRequiredModal(true);
+      onNavigate('dashboard');
+    }
+  }, [clockInStatus, currentRoute, onNavigate]);
+
   const handleNavClick = (key: string) => {
+    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(key)) {
+      if (isMobile) {
+        setMobileOpen(false);
+      }
+      setShowClockInRequiredModal(true);
+      return;
+    }
     onNavigate(key);
     if (isMobile) {
       setMobileOpen(false);
@@ -797,6 +852,32 @@ export const AppShell: React.FC<AppShellProps> = ({
         cancelLabel="Close"
         tone="primary"
       />
+
+      {/* Clock-In Gate Modal (Matching Mobile CustomTabBar.tsx) */}
+      <Modal
+        isOpen={showClockInRequiredModal}
+        onClose={() => setShowClockInRequiredModal(false)}
+        title="⏱ Clock In Required"
+        size="sm"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <p style={{ margin: 0, fontSize: '0.92rem', color: '#374151', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+            {'You must clock in before accessing this module.\n\nPlease clock in from the Dashboard to start your shift.'}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setShowClockInRequiredModal(false);
+                onNavigate('dashboard');
+              }}
+            >
+              Go to Dashboard
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

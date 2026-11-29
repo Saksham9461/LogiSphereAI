@@ -47,6 +47,8 @@ const ACTIVE_STATUSES = new Set([
   'ARRIVED_AT_DROP',
   'ASSIGNED',
   'DISPATCHED',
+  'INTERRUPTED',
+  'BREAKDOWN',
 ]);
 const COMPLETED_STATUSES = new Set(['DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
 const CANCELABLE_ACTIVE_STATUSES = new Set([
@@ -57,6 +59,8 @@ const CANCELABLE_ACTIVE_STATUSES = new Set([
   'PICKED_UP',
   'IN_TRANSIT',
   'ARRIVED_AT_DROP',
+  'INTERRUPTED',
+  'BREAKDOWN',
 ]);
 
 function openGoogleMapsNavigation(address?: string, lat?: number, lng?: number) {

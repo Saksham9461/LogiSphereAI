@@ -115,7 +115,7 @@ export const maintenanceService = {
       status: payload.status || 'ACTIVE',
       ...payload,
     });
-    operationalCache.invalidate(['maintenance:', 'vehicles:', 'dashboard:', 'analytics:']);
+    operationalCache.invalidate(['maintenance:', 'vehicles:', 'trips:', 'dashboard:', 'analytics:']);
     const data = response.data?.serviceResult || response.data?.data || response.data;
     return {
       id: String(data?.id || data?.maintenanceID || Math.random()),
@@ -141,7 +141,7 @@ export const maintenanceService = {
   async completeMaintenance(id: string): Promise<any> {
     const cleanId = encodeURIComponent(String(id || '').trim().replace(/^#/, ''));
     const response = await apiClient.post(`/api/maintenance/${cleanId}/complete`);
-    operationalCache.invalidate(['maintenance:', 'vehicles:', 'dashboard:', 'analytics:']);
+    operationalCache.invalidate(['maintenance:', 'vehicles:', 'trips:', 'dashboard:', 'analytics:']);
     return response.data;
   },
 
