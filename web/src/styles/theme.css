@@ -107,6 +107,10 @@ button {
 .segment-tabs {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-md);
@@ -114,10 +118,15 @@ button {
   gap: 4px;
 }
 
+.segment-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .segment-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   gap: 0.4rem;
   padding: 0.5rem 0.9rem;
   border-radius: 7px;

@@ -9,6 +9,11 @@ import {
   Search,
   RefreshCw,
   X,
+  XCircle,
+  CheckCircle2,
+  Navigation,
+  Check,
+  PackageCheck,
   CloudSun,
   Sparkles,
   ChevronRight,
@@ -21,7 +26,7 @@ import { fleetService } from '../../services/fleetService';
 import type { Trip, Vehicle, Driver } from '../../types';
 import { hasPermission, Permission, CanonicalRole, normalizeRole } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
-import { SegmentedControl, StatusBadge } from '../../components/common';
+import { SegmentedControl, StatusBadge, ConfirmationDialog, Modal } from '../../components/common';
 import {
   searchLocations,
   getPlaceDetails,
@@ -44,6 +49,22 @@ const ACTIVE_STATUSES = new Set([
   'DISPATCHED',
 ]);
 const COMPLETED_STATUSES = new Set(['DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
+const CANCELABLE_ACTIVE_STATUSES = new Set([
+  'ACCEPTED',
+  'ASSIGNED',
+  'GOING_TO_PICKUP',
+  'ARRIVED_AT_PICKUP',
+  'PICKED_UP',
+  'IN_TRANSIT',
+  'ARRIVED_AT_DROP',
+]);
+
+function openGoogleMapsNavigation(address?: string, lat?: number, lng?: number) {
+  const hasCoords = lat !== undefined && lng !== undefined && !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0);
+  const destination = hasCoords ? `${lat},${lng}` : encodeURIComponent(address || '');
+  if (!destination) return;
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`, '_blank', 'noopener,noreferrer');
+}
 
 const MOBILE_STATUS_LABELS: Record<string, string> = {
   PICKED_UP: 'Cargo Picked Up',
@@ -449,12 +470,112 @@ export const TripsView: React.FC = () => {
     }
   };
 
-  const handleStatusChange = async (tripId: string, newStatus: string) => {
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    confirmText: string;
+    variant?: 'primary' | 'danger';
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [cancelModalTrip, setCancelModalTrip] = useState<Trip | null>(null);
+  const [cancelOdometer, setCancelOdometer] = useState('0');
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  const handleStatusChange = async (
+    tripId: string,
+    newStatus: string,
+    extraData?: { finalOdometer?: string | number; fuelConsumed?: string | number }
+  ): Promise<boolean> => {
+    setActionLoadingId(tripId);
     try {
-      await tripService.updateTripStatus(tripId, newStatus);
+      await tripService.updateTripStatus(tripId, newStatus, extraData);
       await fetchTrips();
+      return true;
     } catch (err: any) {
       alert(err?.response?.data?.message || err?.message || 'Failed to update trip status');
+      return false;
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleManagerAccept = (tId: string) => handleStatusChange(tId, 'ACCEPTED');
+  const handleManagerReject = (tId: string) => handleStatusChange(tId, 'REJECTED');
+
+  const handleGoToPickup = async (trip: any) => {
+    const tId = trip.tripID || trip.tripid || trip.id;
+    const ok = await handleStatusChange(tId, 'GOING_TO_PICKUP');
+    if (ok) {
+      const sLat = trip.sourceLatitude ?? trip.sourcelatitude;
+      const sLng = trip.sourceLongitude ?? trip.sourcelongitude;
+      openGoogleMapsNavigation(
+        trip.source,
+        sLat !== undefined ? Number(sLat) : undefined,
+        sLng !== undefined ? Number(sLng) : undefined
+      );
+    }
+  };
+
+  const handleArrivedAtPickup = (tId: string) => handleStatusChange(tId, 'ARRIVED_AT_PICKUP');
+
+  const handleConfirmPickupPrompt = (tId: string) => {
+    setConfirmModal({
+      title: 'Confirm Cargo Pickup',
+      message: 'Confirm that the cargo has been picked up?',
+      confirmText: 'Confirm Pickup',
+      variant: 'primary',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        await handleStatusChange(tId, 'PICKED_UP');
+      },
+    });
+  };
+
+  const handleGoToDrop = async (trip: any) => {
+    const tId = trip.tripID || trip.tripid || trip.id;
+    const ok = await handleStatusChange(tId, 'IN_TRANSIT');
+    if (ok) {
+      const dLat = trip.destinationLatitude ?? trip.destinationlatitude;
+      const dLng = trip.destinationLongitude ?? trip.destinationlongitude;
+      openGoogleMapsNavigation(
+        trip.destination,
+        dLat !== undefined ? Number(dLat) : undefined,
+        dLng !== undefined ? Number(dLng) : undefined
+      );
+    }
+  };
+
+  const handleArrivedAtDrop = (tId: string) => handleStatusChange(tId, 'ARRIVED_AT_DROP');
+
+  const handleConfirmDeliveryPrompt = (tId: string) => {
+    setConfirmModal({
+      title: 'Confirm Delivery',
+      message: 'Confirm that the item has been delivered?',
+      confirmText: 'Confirm Delivery',
+      variant: 'primary',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        const ok = await handleStatusChange(tId, 'DELIVERED');
+        if (ok) {
+          alert('Trip marked as DELIVERED successfully.');
+        }
+      },
+    });
+  };
+
+  const handleCancelConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModalTrip) return;
+    const tId = cancelModalTrip.tripID || cancelModalTrip.tripid || cancelModalTrip.id;
+    setCancelSubmitting(true);
+    const ok = await handleStatusChange(tId, 'CANCELLED', {
+      finalOdometer: cancelOdometer || '0',
+      fuelConsumed: '0',
+    });
+    setCancelSubmitting(false);
+    if (ok) {
+      setCancelModalTrip(null);
     }
   };
 
@@ -577,7 +698,7 @@ export const TripsView: React.FC = () => {
       {/* Filter and Search Bar */}
       <div className="app-card" style={{ padding: '0.85rem 1rem', marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
+          <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 0, width: '100%' }}>
             <Search size={16} color="#9CA3AF" style={{ position: 'absolute', left: 12, top: 11 }} />
             <input
               type="text"
@@ -628,10 +749,8 @@ export const TripsView: React.FC = () => {
               {filteredTrips.length > 0 ? (
                 filteredTrips.map((trip) => {
                   const tId = trip.tripID || trip.tripid || trip.id;
-                  const isDelivered = trip.status === 'DELIVERED' || trip.status === 'COMPLETED';
-                  const isCancelled = trip.status === 'CANCELLED';
-                  const isAccepted = trip.status === 'ACCEPTED';
-                  const isInTransit = trip.status === 'IN_TRANSIT' || trip.status === 'GOING_TO_PICKUP' || trip.status === 'PICKED_UP';
+                  const statusKey = String(trip.status ?? 'PENDING_APPROVAL').trim().toUpperCase();
+                  const isActionBusy = actionLoadingId === tId;
 
                   return (
                     <tr key={tId}>
@@ -687,57 +806,161 @@ export const TripsView: React.FC = () => {
                         {trip.dispatchDate || trip.date || '-'}
                       </td>
                       <td>{getStatusBadge(trip.status)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                      <td style={{ textAlign: 'right', verticalAlign: 'middle' }}>
+                        <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'stretch', minWidth: 140, maxWidth: '100%' }}>
                           {/* AI Delay & Weather button */}
                           <button
                             type="button"
                             onClick={() => openAiInsights(trip)}
                             className="btn-secondary"
-                            style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem', color: '#B45309' }}
+                            style={{ padding: '0.3rem 0.55rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', color: '#B45309' }}
                             title="AI Delay & Weather Insights"
                           >
                             <Sparkles size={13} />
                             <span>AI Insights</span>
                           </button>
 
-                          {/* Driver Progression Controls */}
-                          {isDriver && isAccepted && (
+                          {/* MANAGER CONTROLS FOR PENDING_APPROVAL */}
+                          {!isDriver && statusKey === 'PENDING_APPROVAL' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isActionBusy}
+                                onClick={() => handleManagerAccept(tId)}
+                                className="btn-primary"
+                                style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#22C55E', color: '#FFFFFF' }}
+                              >
+                                <CheckCircle2 size={13} />
+                                <span>Accept Trip</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isActionBusy}
+                                onClick={() => handleManagerReject(tId)}
+                                className="btn-primary"
+                                style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#F43F5E', color: '#FFFFFF' }}
+                              >
+                                <XCircle size={13} />
+                                <span>Reject</span>
+                              </button>
+                            </>
+                          )}
+
+                          {/* DRIVER STEP-BY-STEP CONTROLS */}
+                          {isDriver && (statusKey === 'ACCEPTED' || statusKey === 'ASSIGNED') && (
                             <button
                               type="button"
-                              onClick={() => handleStatusChange(tId, 'IN_TRANSIT')}
+                              disabled={isActionBusy}
+                              onClick={() => handleGoToPickup(trip)}
                               className="btn-primary"
-                              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem' }}
                             >
-                              Start Transit
+                              <Navigation size={13} />
+                              <span>Go to Pickup</span>
                             </button>
                           )}
 
-                          {isDriver && isInTransit && (
+                          {isDriver && statusKey === 'GOING_TO_PICKUP' && (
                             <button
                               type="button"
-                              onClick={() => handleStatusChange(tId, 'DELIVERED')}
+                              disabled={isActionBusy}
+                              onClick={() => handleArrivedAtPickup(tId)}
                               className="btn-primary"
-                              style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', background: '#10B981' }}
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem' }}
                             >
-                              Complete Delivery
+                              <Check size={13} />
+                              <span>I've Arrived</span>
                             </button>
                           )}
 
-                          {/* Manager Cancellation */}
-                          {canCancel && !isDelivered && !isCancelled && (
+                          {isDriver && statusKey === 'ARRIVED_AT_PICKUP' && (
                             <button
                               type="button"
+                              disabled={isActionBusy}
+                              onClick={() => handleConfirmPickupPrompt(tId)}
+                              className="btn-primary"
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#22C55E', color: '#FFFFFF' }}
+                            >
+                              <PackageCheck size={13} />
+                              <span>Confirm Item Picked</span>
+                            </button>
+                          )}
+
+                          {isDriver && statusKey === 'PICKED_UP' && (
+                            <button
+                              type="button"
+                              disabled={isActionBusy}
+                              onClick={() => handleGoToDrop(trip)}
+                              className="btn-primary"
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem' }}
+                            >
+                              <Navigation size={13} />
+                              <span>Go to Drop Location</span>
+                            </button>
+                          )}
+
+                          {isDriver && statusKey === 'IN_TRANSIT' && (
+                            <button
+                              type="button"
+                              disabled={isActionBusy}
+                              onClick={() => handleArrivedAtDrop(tId)}
+                              className="btn-primary"
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem' }}
+                            >
+                              <Check size={13} />
+                              <span>I've Arrived</span>
+                            </button>
+                          )}
+
+                          {isDriver && statusKey === 'ARRIVED_AT_DROP' && (
+                            <button
+                              type="button"
+                              disabled={isActionBusy}
+                              onClick={() => handleConfirmDeliveryPrompt(tId)}
+                              className="btn-primary"
+                              style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#22C55E', color: '#FFFFFF' }}
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>Confirm Delivery</span>
+                            </button>
+                          )}
+
+                          {isDriver && (statusKey === 'DELIVERED' || statusKey === 'COMPLETED') && (
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.3rem',
+                                padding: '0.3rem 0.55rem',
+                                borderRadius: 8,
+                                background: 'rgba(34, 197, 94, 0.12)',
+                                border: '1px solid rgba(34, 197, 94, 0.35)',
+                                color: '#16A34A',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>Trip Completed</span>
+                            </div>
+                          )}
+
+                          {/* MANAGER CANCEL FOR ACTIVE TRIPS */}
+                          {!isDriver && canCancel && CANCELABLE_ACTIVE_STATUSES.has(statusKey) && (
+                            <button
+                              type="button"
+                              disabled={isActionBusy}
                               onClick={() => {
-                                if (window.confirm(`Cancel dispatch #${tId}?`)) {
-                                  handleStatusChange(tId, 'CANCELLED');
-                                }
+                                setCancelOdometer(String((trip as any).startingOdometer ?? '0'));
+                                setCancelModalTrip(trip);
                               }}
                               className="btn-secondary"
-                              style={{ padding: '0.3rem 0.5rem', fontSize: '0.75rem', color: '#EF4444' }}
-                              title="Cancel Dispatch"
+                              style={{ padding: '0.3rem 0.55rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', color: '#F43F5E', borderColor: 'rgba(244, 63, 94, 0.35)' }}
+                              title="Cancel Trip"
                             >
-                              Cancel
+                              <X size={13} />
+                              <span>Cancel Trip</span>
                             </button>
                           )}
                         </div>
@@ -1153,32 +1376,70 @@ export const TripsView: React.FC = () => {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {/* Delay Risk Card */}
-                <div style={{ background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 8, padding: '1rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase' }}>
-                      Predictive Delay Model
+                {(() => {
+                  const riskKey = String(delayInsight?.delayRisk || delayInsight?.riskLevel || 'ON_TIME').toUpperCase();
+                  const riskLabel =
+                    riskKey === 'HIGH_RISK' || riskKey === 'HIGH'
+                      ? 'HIGH RISK'
+                      : riskKey === 'MODERATE_RISK' || riskKey === 'MEDIUM'
+                      ? 'MODERATE RISK'
+                      : riskKey === 'LOW_RISK' || riskKey === 'LOW'
+                      ? 'LOW RISK'
+                      : 'ON SCHEDULE';
+                  const badgeClass =
+                    riskKey === 'HIGH_RISK' || riskKey === 'HIGH'
+                      ? 'badge-danger'
+                      : riskKey === 'MODERATE_RISK' || riskKey === 'MEDIUM'
+                      ? 'badge-warning'
+                      : 'badge-success';
+                  const explanationText =
+                    (typeof delayInsight?.aiExplanation?.explanation === 'string' && delayInsight.aiExplanation.explanation) ||
+                    (typeof delayInsight?.explanation === 'string' && delayInsight.explanation) ||
+                    (typeof delayInsight?.summary === 'string' && delayInsight.summary) ||
+                    'Optimal corridor trajectory. No major congestion bottlenecks detected.';
+                  const delayMins = delayInsight?.predictedDelayMinutes ?? delayInsight?.estimatedDelayMinutes;
+                  const recommendations: string[] = Array.isArray(delayInsight?.aiExplanation?.actionableRecommendations)
+                    ? delayInsight.aiExplanation.actionableRecommendations
+                    : [];
+                  const operationalImpact =
+                    typeof delayInsight?.aiExplanation?.operationalImpact === 'string'
+                      ? delayInsight.aiExplanation.operationalImpact
+                      : '';
+
+                  return (
+                    <div style={{ background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: 8, padding: '1rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase' }}>
+                          Predictive Delay Model
+                        </div>
+                        <span className={`badge ${badgeClass}`}>
+                          {riskLabel}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.9rem', color: '#111827', fontWeight: 600, lineHeight: 1.45 }}>
+                        {explanationText}
+                      </div>
+                      {delayMins !== undefined && (
+                        <div style={{ fontSize: '0.78rem', color: '#4B5563', marginTop: '0.45rem' }}>
+                          Predicted Corridor Delay: <strong>{Number(delayMins) || 0} mins</strong>
+                          {delayInsight?.confidence ? ` • Confidence: ${delayInsight.confidence}` : ''}
+                        </div>
+                      )}
+                      {recommendations.length > 0 && (
+                        <ul style={{ marginTop: '0.6rem', paddingLeft: '1.1rem', fontSize: '0.8rem', color: '#374151', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          {recommendations.map((rec, idx) => (
+                            <li key={idx}>{rec}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {operationalImpact && (
+                        <div style={{ fontSize: '0.78rem', color: '#B45309', marginTop: '0.45rem', fontWeight: 500 }}>
+                          Impact: {operationalImpact}
+                        </div>
+                      )}
                     </div>
-                    <span
-                      className={`badge ${
-                        delayInsight?.riskLevel === 'HIGH'
-                          ? 'badge-danger'
-                          : delayInsight?.riskLevel === 'MEDIUM'
-                          ? 'badge-warning'
-                          : 'badge-success'
-                      }`}
-                    >
-                      {delayInsight?.riskLevel || 'LOW'} RISK
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.9rem', color: '#111827', fontWeight: 600 }}>
-                    {delayInsight?.explanation || 'Optimal corridor trajectory. No major congestion bottlenecks detected.'}
-                  </div>
-                  {delayInsight?.estimatedDelayMinutes !== undefined && (
-                    <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '0.35rem' }}>
-                      Estimated Corridor Delay: <strong>{delayInsight.estimatedDelayMinutes} mins</strong>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* Weather Card */}
                 <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 8, padding: '1rem' }}>
@@ -1187,11 +1448,27 @@ export const TripsView: React.FC = () => {
                     <span>Destination Weather Conditions</span>
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#1E3A8A' }}>
-                    {weatherInsight?.condition || weatherInsight?.summary || 'Clear visibility and standard dry road conditions at destination.'}
+                    {typeof weatherInsight?.condition === 'object' && weatherInsight?.condition !== null
+                      ? weatherInsight.condition.description || weatherInsight.condition.main || 'Clear conditions'
+                      : weatherInsight?.condition ||
+                        (typeof weatherInsight?.summary === 'string' ? weatherInsight.summary : null) ||
+                        'Clear visibility and standard dry road conditions at destination.'}
                   </div>
-                  {weatherInsight?.temperature && (
+                  {weatherInsight?.temperature !== undefined && weatherInsight?.temperature !== null && (
                     <div style={{ fontSize: '0.75rem', color: '#2563EB', marginTop: '0.35rem' }}>
-                      Temperature: <strong>{weatherInsight.temperature}°C</strong> • Wind: <strong>{weatherInsight.windSpeed || 'Calm'}</strong>
+                      Temperature:{' '}
+                      <strong>
+                        {typeof weatherInsight.temperature === 'object'
+                          ? weatherInsight.temperature.current ?? weatherInsight.temperature.temp ?? '--'
+                          : weatherInsight.temperature}
+                        °C
+                      </strong>{' '}
+                      • Wind:{' '}
+                      <strong>
+                        {typeof weatherInsight.windSpeed === 'object' && weatherInsight.windSpeed !== null
+                          ? weatherInsight.windSpeed.speed ?? 'Calm'
+                          : weatherInsight.windSpeed || 'Calm'}
+                      </strong>
                     </div>
                   )}
                 </div>
@@ -1209,6 +1486,63 @@ export const TripsView: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Confirmation Dialog (Cargo Pickup / Delivery) */}
+      <ConfirmationDialog
+        isOpen={Boolean(confirmModal)}
+        title={confirmModal?.title || ''}
+        message={confirmModal?.message || ''}
+        confirmLabel={confirmModal?.confirmText || 'Confirm'}
+        cancelLabel="Cancel"
+        tone={confirmModal?.variant || 'primary'}
+        loading={Boolean(actionLoadingId)}
+        onConfirm={() => {
+          void confirmModal?.onConfirm();
+        }}
+        onClose={() => setConfirmModal(null)}
+      />
+
+      {/* Cancel Trip Modal (Odometer Capture) */}
+      <Modal
+        isOpen={Boolean(cancelModalTrip)}
+        onClose={() => setCancelModalTrip(null)}
+        title="Cancel Trip"
+        subtitle={cancelModalTrip ? formatDisplayTripId(cancelModalTrip.tripID || cancelModalTrip.tripid || cancelModalTrip.id) : undefined}
+        size="sm"
+      >
+        <form onSubmit={handleCancelConfirm} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label htmlFor="cancel-trip-odometer" className="form-label">
+              Current Odometer (km)
+            </label>
+            <input
+              id="cancel-trip-odometer"
+              type="number"
+              min="0"
+              className="form-input"
+              value={cancelOdometer}
+              onChange={(e) => setCancelOdometer(e.target.value)}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setCancelModalTrip(null)}
+              disabled={cancelSubmitting}
+            >
+              Back
+            </button>
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ background: '#F43F5E', color: '#FFFFFF' }}
+              disabled={cancelSubmitting}
+            >
+              {cancelSubmitting ? 'Cancelling...' : 'Confirm Cancel'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

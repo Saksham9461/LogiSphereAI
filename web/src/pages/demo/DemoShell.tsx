@@ -43,6 +43,7 @@ import { DemoChatScreen } from './screens/DemoChatScreen';
 import { DemoLiveTrackingScreen } from './screens/DemoLiveTrackingScreen';
 import { DemoProfileScreen } from './screens/DemoProfileScreen';
 import { NotificationBellDropdown } from '../../components/notifications/NotificationBellDropdown';
+import { notificationStore } from '../../stores/notificationStore';
 
 interface DemoShellProps {
   onSignOut: () => void;
@@ -75,6 +76,33 @@ export const DemoShell: React.FC<DemoShellProps> = ({ onSignOut, onNavigateHome 
   );
   const [liveTime, setLiveTime] = useState('');
   const activeAlertCount = 1;
+
+  // Seed mock Alert & Chat notifications for the interactive Demo Portal
+  useEffect(() => {
+    notificationStore.pushNotification({
+      id: 'demo-notif-chat-1',
+      type: 'CHAT',
+      title: 'Message from Vikram Singh',
+      message: 'Reached Surat Logistics Hub, awaiting unloading bay clearance.',
+      senderName: 'Vikram Singh',
+      routeTarget: 'chat',
+      conversationId: 'demo-conv-1',
+    });
+    notificationStore.pushNotification({
+      id: 'demo-notif-alert-1',
+      type: 'ALERT',
+      title: 'Emergency SOS Alert',
+      message: 'Brake pressure warning & roadside stop reported on NH-48 near Vadodara.',
+      driverName: 'Rajesh Kumar',
+      vehiclePlate: 'GJ-01-TR-4421',
+      routeTarget: 'alerts',
+      alertId: 'demo-alert-1',
+    });
+
+    return () => {
+      notificationStore.clearAll();
+    };
+  }, []);
 
   useEffect(() => {
     const handleResize = () => {

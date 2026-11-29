@@ -94,7 +94,7 @@ export const SignIn: React.FC<SignInProps> = ({ onNavigate, onLoginSuccess }) =>
   };
 
   return (
-    <div className="saas-main-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3.5rem 1rem' }}>
+    <div className="saas-main-content saas-signin-shell">
       {/* Full-Screen Loader matching App/ while signing in */}
       <FullScreenLoader
         show={loading}

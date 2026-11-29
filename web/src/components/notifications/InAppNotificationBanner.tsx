@@ -64,6 +64,7 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
       >
         {/* Leading Icon Badge */}
         <div
+          className="in-app-banner-icon"
           style={{
             width: 40,
             height: 40,
@@ -90,13 +91,16 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
           style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
           title={isAlert ? 'Click to inspect emergency SOS alert' : 'Click to reply to chat message'}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginBottom: 3 }}>
             <span
+              className="in-app-banner-badge"
               style={{
                 fontSize: '0.65rem',
                 fontWeight: 800,
                 letterSpacing: '0.05em',
                 textTransform: 'uppercase',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 padding: '0.1rem 0.4rem',
                 borderRadius: 4,
                 background: isAlert ? 'rgba(239, 68, 68, 0.25)' : 'rgba(13, 148, 136, 0.3)',
@@ -128,6 +132,7 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
           </div>
 
           <div
+            className="in-app-banner-message"
             style={{
               fontSize: '0.8rem',
               color: '#CBD5E1',

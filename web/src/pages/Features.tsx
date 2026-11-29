@@ -247,7 +247,7 @@ export const Features: React.FC<FeaturesProps> = ({ onNavigate }) => {
               <Sparkles size={13} />
               Production Feature Suite
             </span>
-            <h1 className="saas-section-title" style={{ fontSize: '3rem' }}>
+            <h1 className="saas-section-title saas-features-title">
               Built for Modern Logistics Complexity
             </h1>
             <p className="saas-section-subtitle">
@@ -261,22 +261,15 @@ export const Features: React.FC<FeaturesProps> = ({ onNavigate }) => {
       {/* Feature Deep Dive Grid */}
       <section className="saas-section" style={{ paddingTop: '0' }}>
         <div className="saas-container">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
             {featureList.map((feature) => (
               <div
                 key={feature.id}
                 id={feature.id}
-                className="saas-card"
-                style={{
-                  padding: '2.25rem',
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(280px, 1fr) 2fr',
-                  gap: '2.5rem',
-                  alignItems: 'center',
-                }}
+                className="saas-card saas-feature-deep-card"
               >
                 {/* Left Column: Icon & Headline */}
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div className={`saas-card-icon ${feature.colorClass}`} style={{ width: 54, height: 54 }}>
                     {feature.icon}
                   </div>
@@ -292,7 +285,7 @@ export const Features: React.FC<FeaturesProps> = ({ onNavigate }) => {
                 </div>
 
                 {/* Right Column: Key Implemented Technical Capabilities */}
-                <div style={{ background: '#F9FAFB', padding: '1.5rem', borderRadius: 10, border: '1px solid #E5E7EB' }}>
+                <div className="saas-feature-deep-capabilities">
                   <div style={{ fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase', color: '#B45309', letterSpacing: '0.05em', marginBottom: '1rem' }}>
                     Implemented Technical Capabilities
                   </div>
@@ -318,7 +311,7 @@ export const Features: React.FC<FeaturesProps> = ({ onNavigate }) => {
       {/* CTA Box */}
       <section className="saas-container" style={{ marginBottom: '4rem' }}>
         <div className="saas-cta-banner">
-          <h2 style={{ fontSize: '2.25rem', fontWeight: 800, color: '#111827', marginBottom: '1rem' }}>
+          <h2 className="saas-cta-title">
             Empower Your Fleet with LogiSphere AI
           </h2>
           <p style={{ color: '#4B5563', maxWidth: 600, margin: '0 auto 2rem', fontSize: '1rem' }}>

@@ -82,7 +82,7 @@ export const Contact: React.FC<ContactProps> = ({ onNavigate }) => {
                 <p style={{ color: '#4B5563', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '2rem' }}>
                   Thank you for reaching out, <strong>{name}</strong>. Our enterprise solutions team has received your details and will contact you at <strong>{email}</strong> within one business day.
                 </p>
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="saas-btn saas-btn-primary"

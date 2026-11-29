@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Menu, X, ArrowRight } from 'lucide-react';
-import { NotificationBellDropdown } from './notifications/NotificationBellDropdown';
 
 interface NavbarProps {
   currentRoute: string;
@@ -92,7 +91,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
 
           {/* Action CTAs */}
           <div className="saas-nav-actions">
-            <NotificationBellDropdown onNavigate={handleLinkClick} />
             <a
               href="#/signin"
               className="saas-btn saas-btn-outline saas-btn-sm"
@@ -116,9 +114,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
             </a>
           </div>
 
-          {/* Mobile Right Controls: Notification Bell + Hamburger Toggle */}
+          {/* Mobile Right Controls: Hamburger Toggle */}
           <div style={{ display: 'none', alignItems: 'center', gap: '0.5rem' }} className="saas-mobile-actions">
-            <NotificationBellDropdown onNavigate={handleLinkClick} />
             <button
               type="button"
               className="saas-mobile-toggle"

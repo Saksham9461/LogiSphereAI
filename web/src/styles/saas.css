@@ -1016,6 +1016,41 @@ select.saas-input {
 }
 
 /* Responsive Media Queries */
+.saas-signin-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3.5rem 1rem;
+}
+
+.saas-cta-title {
+  font-size: 2.25rem;
+  font-weight: 800;
+  color: #111827;
+  margin-bottom: 1rem;
+  line-height: 1.2;
+}
+
+.saas-features-title {
+  font-size: 3rem;
+}
+
+.saas-feature-deep-card {
+  padding: 2.25rem;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 2fr;
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.saas-feature-deep-capabilities {
+  background: #F9FAFB;
+  padding: 1.5rem;
+  border-radius: 10px;
+  border: 1px solid #E5E7EB;
+  min-width: 0;
+}
+
 @media (max-width: 1024px) {
   .saas-grid-4 {
     grid-template-columns: repeat(2, 1fr);
@@ -1124,6 +1159,21 @@ select.saas-input {
   .saas-card {
     padding: 1.35rem;
   }
+  .saas-features-title {
+    font-size: 2rem;
+  }
+  .saas-cta-title {
+    font-size: 1.65rem;
+  }
+  .saas-feature-deep-card {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+    padding: 1.35rem;
+    align-items: stretch;
+  }
+  .saas-feature-deep-capabilities {
+    padding: 1.15rem;
+  }
   .saas-form-card {
     padding: 1.75rem 1.25rem;
     border-radius: 12px;
@@ -1211,8 +1261,25 @@ select.saas-input {
     padding: 1rem;
     border-radius: 10px;
   }
+  .saas-features-title {
+    font-size: 1.65rem;
+  }
+  .saas-cta-title {
+    font-size: 1.45rem;
+  }
+  .saas-feature-deep-card {
+    padding: 1rem;
+    gap: 1.25rem;
+  }
+  .saas-feature-deep-capabilities {
+    padding: 1rem;
+  }
   .saas-form-card {
     padding: 1.25rem 1rem;
+  }
+  .saas-signin-shell {
+    padding: 1.5rem 0.85rem;
+    align-items: flex-start;
   }
   .saas-preview-title {
     display: none;

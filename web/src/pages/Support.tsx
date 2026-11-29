@@ -211,7 +211,7 @@ export const Support: React.FC<SupportProps> = ({ onNavigate }) => {
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="saas-grid-2" style={{ gap: '1rem' }}>
                   <div className="saas-input-group">
                     <label className="saas-label">Your Full Name</label>
                     <div className="saas-input-wrap">
@@ -243,7 +243,7 @@ export const Support: React.FC<SupportProps> = ({ onNavigate }) => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="saas-grid-2" style={{ gap: '1rem' }}>
                   <div className="saas-input-group">
                     <label className="saas-label">Company / Fleet ID</label>
                     <div className="saas-input-wrap">

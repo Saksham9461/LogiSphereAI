@@ -9,6 +9,8 @@ import {
   Search,
   RefreshCw,
   X,
+  XCircle,
+  CheckCircle2,
   CloudSun,
   Sparkles,
   ChevronRight,
@@ -27,7 +29,7 @@ import {
   geocodeAddressFallback,
   type LocationSuggestion,
 } from '../../../services/locationData';
-import { SegmentedControl, StatusBadge } from '../../../components/common';
+import { SegmentedControl, StatusBadge, Modal } from '../../../components/common';
 
 const PENDING_STATUSES = new Set(['PENDING_APPROVAL']);
 const ACTIVE_STATUSES = new Set([
@@ -42,6 +44,15 @@ const ACTIVE_STATUSES = new Set([
   'DISPATCHED',
 ]);
 const COMPLETED_STATUSES = new Set(['DELIVERED', 'COMPLETED', 'CANCELLED', 'REJECTED']);
+const CANCELABLE_ACTIVE_STATUSES = new Set([
+  'ACCEPTED',
+  'ASSIGNED',
+  'GOING_TO_PICKUP',
+  'ARRIVED_AT_PICKUP',
+  'PICKED_UP',
+  'IN_TRANSIT',
+  'ARRIVED_AT_DROP',
+]);
 
 const MOBILE_STATUS_LABELS: Record<string, string> = {
   PICKED_UP: 'Cargo Picked Up',
@@ -261,6 +272,8 @@ export const DemoTripsScreen: React.FC = () => {
   const [insightTrip, setInsightTrip] = useState<Trip | null>(null);
   const [delayInsight, setDelayInsight] = useState<any | null>(null);
   const [weatherInsight, setWeatherInsight] = useState<any | null>(null);
+  const [cancelModalTrip, setCancelModalTrip] = useState<Trip | null>(null);
+  const [cancelOdometer, setCancelOdometer] = useState('0');
 
   // Prevent background scrolling when any modal is open
   useEffect(() => {
@@ -451,7 +464,7 @@ export const DemoTripsScreen: React.FC = () => {
       {/* Filter and Search Bar */}
       <div className="app-card" style={{ padding: '0.85rem 1rem', marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
+          <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 0, width: '100%' }}>
             <Search size={16} color="#9CA3AF" style={{ position: 'absolute', left: 12, top: 11 }} />
             <input
               type="text"
@@ -550,51 +563,79 @@ export const DemoTripsScreen: React.FC = () => {
                         </span>
                       </div>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
-                        {/* Status lifecycle selector */}
-                        {t.status !== 'DELIVERED' && t.status !== 'CANCELLED' && (
-                          <select
-                            value={t.status}
-                            onChange={(e) => handleStatusChange(t.id, e.target.value)}
-                            style={{
-                              fontSize: '0.72rem',
-                              padding: '0.2rem 0.4rem',
-                              borderRadius: 6,
-                              border: '1px solid #D1D5DB',
-                              background: '#FFFFFF',
-                              color: '#374151',
-                            }}
-                          >
-                            <option value="ACCEPTED">Accepted</option>
-                            <option value="GOING_TO_PICKUP">To Pickup</option>
-                            <option value="IN_TRANSIT">In Transit</option>
-                            <option value="DELIVERED">Delivered</option>
-                            <option value="CANCELLED">Cancel</option>
-                          </select>
-                        )}
+                    <td style={{ textAlign: 'right', verticalAlign: 'middle' }}>
+                      {(() => {
+                        const statusKey = String(t.status ?? 'PENDING_APPROVAL').trim().toUpperCase();
+                        return (
+                          <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'stretch', minWidth: 132, maxWidth: '100%' }}>
+                            {/* AI Delay Intelligence Pill Button */}
+                            <button
+                              type="button"
+                              onClick={() => openAiInsights(t)}
+                              className="btn-secondary"
+                              style={{
+                                width: '100%',
+                                height: 'auto',
+                                minHeight: 30,
+                                padding: '0.3rem 0.55rem',
+                                fontSize: '0.75rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 4,
+                                background: '#FFFBEB',
+                                borderColor: '#FDE68A',
+                                color: '#B45309',
+                              }}
+                              title="View AI Delay Predictions & Weather"
+                            >
+                              <Sparkles size={13} color="#F59E0B" />
+                              <span>Delay AI</span>
+                            </button>
 
-                        {/* AI Delay Intelligence Pill Button */}
-                        <button
-                          type="button"
-                          onClick={() => openAiInsights(t)}
-                          className="btn-secondary"
-                          style={{
-                            padding: '0.3rem 0.55rem',
-                            fontSize: '0.75rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            background: '#FFFBEB',
-                            borderColor: '#FDE68A',
-                            color: '#B45309',
-                          }}
-                          title="View AI Delay Predictions & Weather"
-                        >
-                          <Sparkles size={13} color="#F59E0B" />
-                          <span>Delay AI</span>
-                        </button>
-                      </div>
+                            {/* MANAGER CONTROLS FOR PENDING_APPROVAL */}
+                            {statusKey === 'PENDING_APPROVAL' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStatusChange(t.id, 'ACCEPTED')}
+                                  className="btn-primary"
+                                  style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#22C55E', color: '#FFFFFF' }}
+                                >
+                                  <CheckCircle2 size={13} />
+                                  <span>Accept Trip</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStatusChange(t.id, 'REJECTED')}
+                                  className="btn-primary"
+                                  style={{ padding: '0.3rem 0.6rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', background: '#F43F5E', color: '#FFFFFF' }}
+                                >
+                                  <XCircle size={13} />
+                                  <span>Reject</span>
+                                </button>
+                              </>
+                            )}
+
+                            {/* MANAGER CANCEL FOR ACTIVE TRIPS */}
+                            {CANCELABLE_ACTIVE_STATUSES.has(statusKey) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCancelOdometer(String((t as any).startingOdometer ?? '0'));
+                                  setCancelModalTrip(t);
+                                }}
+                                className="btn-secondary"
+                                style={{ padding: '0.3rem 0.55rem', height: 'auto', minHeight: 30, width: '100%', justifyContent: 'center', fontSize: '0.75rem', color: '#F43F5E', borderColor: 'rgba(244, 63, 94, 0.35)' }}
+                                title="Cancel Trip"
+                              >
+                                <X size={13} />
+                                <span>Cancel Trip</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))
@@ -1068,6 +1109,54 @@ export const DemoTripsScreen: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Cancel Trip Modal (Odometer Capture) */}
+      <Modal
+        isOpen={Boolean(cancelModalTrip)}
+        onClose={() => setCancelModalTrip(null)}
+        title="Cancel Trip"
+        subtitle={cancelModalTrip ? formatDisplayTripId(cancelModalTrip.tripID || cancelModalTrip.tripid || cancelModalTrip.id) : undefined}
+        size="sm"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!cancelModalTrip) return;
+            handleStatusChange(cancelModalTrip.id, 'CANCELLED');
+            setCancelModalTrip(null);
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+        >
+          <div>
+            <label htmlFor="demo-cancel-trip-odometer" className="form-label">
+              Current Odometer (km)
+            </label>
+            <input
+              id="demo-cancel-trip-odometer"
+              type="number"
+              min="0"
+              className="form-input"
+              value={cancelOdometer}
+              onChange={(e) => setCancelOdometer(e.target.value)}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setCancelModalTrip(null)}
+            >
+              Back
+            </button>
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ background: '#F43F5E', color: '#FFFFFF' }}
+            >
+              Confirm Cancel
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };
