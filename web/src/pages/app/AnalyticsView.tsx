@@ -58,7 +58,7 @@ export const AnalyticsView: React.FC = () => {
     setError(null);
 
     try {
-      const res: any = await dashboardService.getAnalytics();
+      const res: any = await dashboardService.getAnalytics({ forceRefresh: isRefresh });
       const rawKpis = res.kpis || res.data?.kpis || {};
 
       const fuelEfficiency = Number(rawKpis.fuelEfficiency ?? 0);

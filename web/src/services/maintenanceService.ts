@@ -5,6 +5,7 @@
 // ==============================================================================
 
 import { apiClient } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
 import type { MaintenanceRecord } from '../types';
 
 export interface MaintenanceForecastItem {
@@ -67,34 +68,40 @@ export interface MaintenanceForecastData {
 }
 
 export const maintenanceService = {
-  async getMaintenance(): Promise<MaintenanceRecord[]> {
-    const response = await apiClient.get('/api/maintenance');
-    const data = response.data;
-    const rawList = Array.isArray(data)
-      ? data
-      : Array.isArray(data?.serviceResult)
-      ? data.serviceResult
-      : Array.isArray(data?.data)
-      ? data.data
-      : Array.isArray(data?.maintenanceRecords)
-      ? data.maintenanceRecords
-      : [];
+  async getMaintenance(options?: { forceRefresh?: boolean }): Promise<MaintenanceRecord[]> {
+    return operationalCache.getOrFetch(
+      'maintenance:list',
+      async () => {
+        const response = await apiClient.get('/api/maintenance');
+        const data = response.data;
+        const rawList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.serviceResult)
+          ? data.serviceResult
+          : Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data?.maintenanceRecords)
+          ? data.maintenanceRecords
+          : [];
 
-    return rawList.map((r: any) => {
-      const rawStatus = String(r.status || 'COMPLETED').toUpperCase();
-      const status = rawStatus === 'ACTIVE' || rawStatus === 'IN SHOP' ? 'Active' : 'Completed';
-      return {
-        id: String(r.id || r.maintenanceID || Math.random()),
-        maintenanceID: String(r.maintenanceID || r.id || ''),
-        vehicleID: String(r.vehicleID || r.vehicleid || ''),
-        vehicle: String(r.vehicle || r.vehicleName || r.vehicleID || 'Vehicle'),
-        serviceType: String(r.serviceType || r.service || 'Scheduled Inspection'),
-        cost: Number(r.cost) || 0,
-        date: r.date ? String(r.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-        status,
-        rawStatus,
-      };
-    });
+        return rawList.map((r: any) => {
+          const rawStatus = String(r.status || 'COMPLETED').toUpperCase();
+          const status = rawStatus === 'ACTIVE' || rawStatus === 'IN SHOP' ? 'Active' : 'Completed';
+          return {
+            id: String(r.id || r.maintenanceID || Math.random()),
+            maintenanceID: String(r.maintenanceID || r.id || ''),
+            vehicleID: String(r.vehicleID || r.vehicleid || ''),
+            vehicle: String(r.vehicle || r.vehicleName || r.vehicleID || 'Vehicle'),
+            serviceType: String(r.serviceType || r.service || 'Scheduled Inspection'),
+            cost: Number(r.cost) || 0,
+            date: r.date ? String(r.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+            status,
+            rawStatus,
+          };
+        });
+      },
+      { ttlMs: 30000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   async createMaintenance(payload: {
@@ -108,6 +115,7 @@ export const maintenanceService = {
       status: payload.status || 'ACTIVE',
       ...payload,
     });
+    operationalCache.invalidate(['maintenance:', 'vehicles:', 'dashboard:', 'analytics:']);
     const data = response.data?.serviceResult || response.data?.data || response.data;
     return {
       id: String(data?.id || data?.maintenanceID || Math.random()),
@@ -133,6 +141,7 @@ export const maintenanceService = {
   async completeMaintenance(id: string): Promise<any> {
     const cleanId = encodeURIComponent(String(id || '').trim().replace(/^#/, ''));
     const response = await apiClient.post(`/api/maintenance/${cleanId}/complete`);
+    operationalCache.invalidate(['maintenance:', 'vehicles:', 'dashboard:', 'analytics:']);
     return response.data;
   },
 

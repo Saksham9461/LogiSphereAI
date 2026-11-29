@@ -5,7 +5,10 @@
 // ==============================================================================
 
 import { useState, useEffect } from 'react';
-import { apiClient } from '../services/apiClient';
+import { apiClient, registerUnauthorizedHandler } from '../services/apiClient';
+import { operationalCache } from '../utils/memoryCache';
+import { notificationStore } from './notificationStore';
+import { offlineSOSQueue } from '../services/offlineSOSQueue';
 import type { AuthUser } from '../types';
 
 export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';
@@ -46,6 +49,9 @@ class AuthStore {
 
   constructor() {
     this.hydrate();
+    registerUnauthorizedHandler(() => {
+      void this.logout();
+    });
   }
 
   public getState(): AuthState {
@@ -77,10 +83,14 @@ class AuthStore {
 
   public hydrate = async (): Promise<void> => {
     try {
-      if (typeof window === 'undefined') return;
+      if (typeof localStorage === 'undefined' && typeof sessionStorage === 'undefined') return;
 
-      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-      const userStr = localStorage.getItem('user') || sessionStorage.getItem('user');
+      const token =
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null) ||
+        (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('token') : null);
+      const userStr =
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('user') : null) ||
+        (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('user') : null);
 
       if (token && userStr) {
         if (isJwtExpired(token)) {
@@ -156,6 +166,12 @@ class AuthStore {
       // Set tenancy header context
       const orgId = user.organization_id || user.organizationId;
 
+      // Prevent cross-account cache leakage before storing new session
+      operationalCache.clearAll();
+      notificationStore.clearAll();
+      offlineSOSQueue.resetMemoryCache();
+      this.clearSession();
+
       const storage = rememberMe ? localStorage : sessionStorage;
       storage.setItem('token', token);
       storage.setItem('user', JSON.stringify(user));
@@ -181,7 +197,13 @@ class AuthStore {
   };
 
   public logout = async (): Promise<void> => {
+    operationalCache.clearAll();
+    notificationStore.clearAll();
+    offlineSOSQueue.resetMemoryCache();
     this.clearSession();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('logisphere:logout'));
+    }
     this.setState({
       user: null,
       token: null,
@@ -227,13 +249,16 @@ class AuthStore {
   };
 
   private clearSession() {
-    if (typeof window === 'undefined') return;
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    localStorage.removeItem('organizationId');
-    sessionStorage.removeItem('token');
-    sessionStorage.removeItem('user');
-    sessionStorage.removeItem('organizationId');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      localStorage.removeItem('organizationId');
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
+      sessionStorage.removeItem('organizationId');
+    }
   }
 }
 

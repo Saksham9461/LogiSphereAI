@@ -86,6 +86,14 @@ export const DemoTripsScreen: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
+  const availableVehicles = useMemo(() => {
+    return vehicles.filter((v) => String(v.status || 'AVAILABLE').trim().toUpperCase() === 'AVAILABLE');
+  }, [vehicles]);
+
+  const availableDrivers = useMemo(() => {
+    return drivers.filter((d) => String(d.status || 'AVAILABLE').trim().toUpperCase() === 'AVAILABLE');
+  }, [drivers]);
+
   // Dispatch Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -849,41 +857,49 @@ export const DemoTripsScreen: React.FC = () => {
               </div>
 
               {/* Select Commercial Vehicle & Assign Fleet Driver */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                <div style={{ minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
                     Select Commercial Vehicle *
                   </label>
                   <select
                     value={selectedVehicleId}
                     onChange={(e) => setSelectedVehicleId(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF' }}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF', textOverflow: 'ellipsis' }}
                   >
-                    {vehicles.map((v) => {
-                      const cap = Number(v.payloadCapacity ?? (v as any).maxLoadCapacity ?? (v as any).capacity ?? 0);
-                      return (
-                        <option key={v.vehicleID || v.id} value={v.vehicleID || v.id}>
-                          {v.name} ({v.registrationNumber || v.reg}) {cap ? `• Max: ${cap.toLocaleString()} kg` : ''}
-                        </option>
-                      );
-                    })}
+                    {availableVehicles.length === 0 ? (
+                      <option value="">No available vehicles</option>
+                    ) : (
+                      availableVehicles.map((v) => {
+                        const cap = Number(v.payloadCapacity ?? (v as any).maxLoadCapacity ?? (v as any).capacity ?? 0);
+                        return (
+                          <option key={v.vehicleID || v.id} value={v.vehicleID || v.id}>
+                            {v.name} ({v.registrationNumber || v.reg}) {cap ? `• Max: ${cap.toLocaleString()} kg` : ''}
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
                 </div>
 
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
                     Assign Fleet Driver *
                   </label>
                   <select
                     value={selectedDriverId}
                     onChange={(e) => setSelectedDriverId(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF' }}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF', textOverflow: 'ellipsis' }}
                   >
-                    {drivers.map((d) => (
-                      <option key={d.driverID || d.id} value={d.driverID || d.id}>
-                        {d.name} ({d.status})
-                      </option>
-                    ))}
+                    {availableDrivers.length === 0 ? (
+                      <option value="">No available drivers</option>
+                    ) : (
+                      availableDrivers.map((d) => (
+                        <option key={d.driverID || d.id} value={d.driverID || d.id}>
+                          {d.name} ({d.status})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>

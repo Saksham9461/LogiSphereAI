@@ -40,6 +40,8 @@ import {
 } from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
 import { chatService } from '../../services/chatService';
+import { sosSyncWorker } from '../../services/sosSyncWorker';
+import { operationalCache } from '../../utils/memoryCache';
 import { NotificationBellDropdown } from '../notifications/NotificationBellDropdown';
 import { ConfirmationDialog } from '../common/ConfirmationDialog';
 
@@ -252,12 +254,17 @@ export const AppShell: React.FC<AppShellProps> = ({
     fetchCounts();
     const pollInterval = setInterval(fetchCounts, 30000);
 
+    // Start offline SOS background sync worker
+    sosSyncWorker.init();
+
     // Live WebSocket connection for SOS notifications
     cleanupWs = alertService.connectAlertsWs({
       onAlertCreated: () => {
+        operationalCache.invalidate(['alerts:']);
         setActiveAlertCount((prev) => prev + 1);
       },
       onAlertResolved: () => {
+        operationalCache.invalidate(['alerts:']);
         setActiveAlertCount((prev) => Math.max(0, prev - 1));
       },
     });
@@ -267,6 +274,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
     return () => {
       clearInterval(pollInterval);
+      sosSyncWorker.stop();
       if (cleanupWs) cleanupWs();
       if (cleanupChatWs) cleanupChatWs();
     };

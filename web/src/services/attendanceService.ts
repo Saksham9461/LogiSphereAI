@@ -5,6 +5,7 @@
 // ==============================================================================
 
 import { apiClient, getApiBaseUrl } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
 import type {
   AttendanceStatusResponse,
   AttendanceRecord,
@@ -12,40 +13,46 @@ import type {
 } from '../types';
 
 export const attendanceService = {
-  async getStatus(): Promise<AttendanceStatusResponse> {
-    const response = await apiClient.get('/api/attendance/status');
-    const data = response.data?.data || response.data?.serviceResult || response.data || {};
+  async getStatus(options?: { forceRefresh?: boolean }): Promise<AttendanceStatusResponse> {
+    return operationalCache.getOrFetch(
+      'attendance:status',
+      async () => {
+        const response = await apiClient.get('/api/attendance/status');
+        const data = response.data?.data || response.data?.serviceResult || response.data || {};
 
-    const rawHistory = Array.isArray(data.history)
-      ? data.history
-      : Array.isArray(data.records)
-      ? data.records
-      : [];
+        const rawHistory = Array.isArray(data.history)
+          ? data.history
+          : Array.isArray(data.records)
+          ? data.records
+          : [];
 
-    const history: AttendanceRecord[] = rawHistory.map((r: any) => ({
-      id: String(r.id || Math.random()),
-      userId: r.userId || r.user_id,
-      date: r.date ? String(r.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-      clockInTime: r.clockInTime || r.clock_in_time || '08:00 AM',
-      clockOutTime: r.clockOutTime || r.clock_out_time || null,
-      locationName: r.locationName || r.location_name || 'Depot A Main Perimeter',
-      distanceFromOffice: Number(r.distanceFromOffice ?? r.distance_from_office ?? 14),
-      status: r.status || (r.clockOutTime ? 'COMPLETED' : 'CLOCKED_IN'),
-      latitude: r.latitude ? Number(r.latitude) : undefined,
-      longitude: r.longitude ? Number(r.longitude) : undefined,
-    }));
+        const history: AttendanceRecord[] = rawHistory.map((r: any) => ({
+          id: String(r.id || Math.random()),
+          userId: r.userId || r.user_id,
+          date: r.date ? String(r.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          clockInTime: r.clockInTime || r.clock_in_time || '08:00 AM',
+          clockOutTime: r.clockOutTime || r.clock_out_time || null,
+          locationName: r.locationName || r.location_name || 'Depot A Main Perimeter',
+          distanceFromOffice: Number(r.distanceFromOffice ?? r.distance_from_office ?? 14),
+          status: r.status || (r.clockOutTime ? 'COMPLETED' : 'CLOCKED_IN'),
+          latitude: r.latitude ? Number(r.latitude) : undefined,
+          longitude: r.longitude ? Number(r.longitude) : undefined,
+        }));
 
-    return {
-      clockedIn: Boolean(data.clockedIn || data.isClockedIn || data.status === 'CLOCKED_IN'),
-      activeRecord: data.activeRecord || data.activeShift || null,
-      geofence: data.geofence || {
-        latitude: 23.0225,
-        longitude: 72.5714,
-        geofenceRadius: 500,
-        organizationName: 'LogiSphere Fleet Headquarters',
+        return {
+          clockedIn: Boolean(data.clockedIn || data.isClockedIn || data.status === 'CLOCKED_IN'),
+          activeRecord: data.activeRecord || data.activeShift || null,
+          geofence: data.geofence || {
+            latitude: 23.0225,
+            longitude: 72.5714,
+            geofenceRadius: 500,
+            organizationName: 'LogiSphere Fleet Headquarters',
+          },
+          history,
+        };
       },
-      history,
-    };
+      { ttlMs: 15000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   async clockIn(payload: {
@@ -55,6 +62,7 @@ export const attendanceService = {
     distanceFromOffice?: number;
   }): Promise<any> {
     const response = await apiClient.post('/api/attendance/clock-in', payload);
+    operationalCache.invalidate(['attendance:', 'dashboard:']);
     return response.data?.data || response.data?.serviceResult || response.data;
   },
 
@@ -63,6 +71,7 @@ export const attendanceService = {
     longitude: number;
   }): Promise<any> {
     const response = await apiClient.post('/api/attendance/clock-out', payload);
+    operationalCache.invalidate(['attendance:', 'dashboard:']);
     return response.data?.data || response.data?.serviceResult || response.data;
   },
 

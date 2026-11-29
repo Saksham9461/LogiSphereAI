@@ -238,11 +238,11 @@ export const AttendanceView: React.FC = () => {
     [selectedDatePreset, debouncedSearch, canViewOrgReport, user?.name, user?.email, user?.role]
   );
 
-  const fetchStatusAndReport = useCallback(async () => {
+  const fetchStatusAndReport = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await attendanceService.getStatus();
+      const data = await attendanceService.getStatus({ forceRefresh });
       setStatusData(data);
       await fetchReport(selectedDatePreset, debouncedSearch, data.history);
     } catch (err: any) {
@@ -482,7 +482,7 @@ export const AttendanceView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={fetchStatusAndReport}
+            onClick={() => fetchStatusAndReport(true)}
             className="btn-secondary"
             disabled={loading || reportLoading}
             style={{ fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}

@@ -51,14 +51,14 @@ export const FuelExpenseView: React.FC = () => {
   const [expMaint, setExpMaint] = useState('0');
   const [expOther, setExpOther] = useState('15');
 
-  const fetchData = async () => {
+  const fetchData = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [fData, eData, vData] = await Promise.all([
-        fuelExpenseService.getFuelLogs(),
-        fuelExpenseService.getExpenses(),
-        fleetService.getVehicles(),
+        fuelExpenseService.getFuelLogs({ forceRefresh }),
+        fuelExpenseService.getExpenses({ forceRefresh }),
+        fleetService.getVehicles({ forceRefresh }),
       ]);
       setFuelLogs(fData);
       setExpenses(eData);
@@ -167,7 +167,7 @@ export const FuelExpenseView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={fetchData}
+            onClick={() => fetchData(true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}

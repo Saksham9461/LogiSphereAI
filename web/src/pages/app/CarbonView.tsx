@@ -68,7 +68,7 @@ export const CarbonView: React.FC = () => {
   const [comparingRoute, setComparingRoute] = useState(false);
   const [ecoRouteComparison, setEcoRouteComparison] = useState<EcoRouteResult | null>(null);
 
-  const fetchData = useCallback(async (period: PeriodKey = periodKey) => {
+  const fetchData = useCallback(async (period: PeriodKey = periodKey, forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -78,8 +78,8 @@ export const CarbonView: React.FC = () => {
       const endDate = now.toISOString().split('T')[0];
 
       const [overview, ranks] = await Promise.all([
-        carbonService.getCarbonOverview({ startDate, endDate }),
-        carbonService.getVehicleEmissions({ startDate, endDate }),
+        carbonService.getCarbonOverview({ startDate, endDate, forceRefresh }),
+        carbonService.getVehicleEmissions({ startDate, endDate, forceRefresh }),
       ]);
       setData(overview);
       setVehiclesRank(ranks);
@@ -233,7 +233,7 @@ export const CarbonView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={() => fetchData(periodKey)}
+            onClick={() => fetchData(periodKey, true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.82rem', padding: '0.45rem 0.85rem' }}

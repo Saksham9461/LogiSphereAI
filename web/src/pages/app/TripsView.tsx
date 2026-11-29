@@ -136,12 +136,14 @@ export const TripsView: React.FC = () => {
     setDispatchDate(new Date().toISOString().split('T')[0]);
     setPlannedDistance('0');
     setFormError(null);
-    if (vehicles.length > 0) {
-      setSelectedVehicleId(vehicles[0].vehicleID || vehicles[0].id);
-    }
-    if (drivers.length > 0) {
-      setSelectedDriverId(drivers[0].driverID || drivers[0].userID || drivers[0].id);
-    }
+    setSelectedVehicleId(
+      availableVehicles.length > 0 ? availableVehicles[0].vehicleID || availableVehicles[0].id : ''
+    );
+    setSelectedDriverId(
+      availableDrivers.length > 0
+        ? availableDrivers[0].driverID || availableDrivers[0].userID || availableDrivers[0].id
+        : ''
+    );
   };
 
   const handleOpenCreateModal = () => {
@@ -311,11 +313,11 @@ export const TripsView: React.FC = () => {
     };
   }, [showCreateModal, insightTrip]);
 
-  const fetchTrips = async () => {
+  const fetchTrips = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await tripService.getTrips();
+      const data = await tripService.getTrips({ forceRefresh });
       setTrips(data);
     } catch (err: any) {
       console.error('Failed to load trips', err);
@@ -325,6 +327,26 @@ export const TripsView: React.FC = () => {
     }
   };
 
+  const availableVehicles = useMemo(() => {
+    return vehicles.filter((v) => String(v.status || 'AVAILABLE').trim().toUpperCase() === 'AVAILABLE');
+  }, [vehicles]);
+
+  const availableDrivers = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return drivers.filter((d) => {
+      if (String(d.status || 'AVAILABLE').trim().toUpperCase() !== 'AVAILABLE') return false;
+      const rawExpiry = String((d as any).licenseExpiry || (d as any).licenseExpiryDate || '').trim();
+      if (!rawExpiry) return true;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawExpiry)) return rawExpiry >= today;
+      const mY = rawExpiry.match(/^(\d{1,2})[/-](\d{4})$/);
+      if (mY) {
+        const lastDay = new Date(Date.UTC(Number(mY[2]), Number(mY[1]), 0)).toISOString().slice(0, 10);
+        return lastDay >= today;
+      }
+      return true;
+    });
+  }, [drivers]);
+
   const loadResources = async () => {
     try {
       const [vList, dList] = await Promise.all([
@@ -333,11 +355,13 @@ export const TripsView: React.FC = () => {
       ]);
       setVehicles(vList);
       setDrivers(dList);
-      if (vList.length > 0 && !selectedVehicleId) {
-        setSelectedVehicleId(vList[0].vehicleID || vList[0].id);
+      const availV = vList.filter((v) => String(v.status || 'AVAILABLE').trim().toUpperCase() === 'AVAILABLE');
+      const availD = dList.filter((d) => String(d.status || 'AVAILABLE').trim().toUpperCase() === 'AVAILABLE');
+      if (availV.length > 0 && !selectedVehicleId) {
+        setSelectedVehicleId(availV[0].vehicleID || availV[0].id);
       }
-      if (dList.length > 0 && !selectedDriverId) {
-        setSelectedDriverId(dList[0].driverID || dList[0].userID || dList[0].id);
+      if (availD.length > 0 && !selectedDriverId) {
+        setSelectedDriverId(availD[0].driverID || availD[0].userID || availD[0].id);
       }
     } catch {
       // Ignored if user has limited permission
@@ -671,7 +695,7 @@ export const TripsView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={fetchTrips}
+            onClick={() => fetchTrips(true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
@@ -1184,41 +1208,49 @@ export const TripsView: React.FC = () => {
               </div>
 
               {/* Commercial Vehicle & Enrolled Driver */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                <div style={{ minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
                     Assign Commercial Vehicle *
                   </label>
                   <select
                     value={selectedVehicleId}
                     onChange={(e) => setSelectedVehicleId(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF' }}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF', textOverflow: 'ellipsis' }}
                   >
-                    {vehicles.map((v) => {
-                      const cap = Number(v.payloadCapacity ?? (v as any).maxLoadCapacity ?? (v as any).capacity ?? 0);
-                      return (
-                        <option key={v.vehicleID || v.id} value={v.vehicleID || v.id}>
-                          {v.name} ({v.registrationNumber || v.reg || 'Reg'}) {cap ? `• Max: ${cap.toLocaleString()} kg` : ''}
-                        </option>
-                      );
-                    })}
+                    {availableVehicles.length === 0 ? (
+                      <option value="">No available vehicles</option>
+                    ) : (
+                      availableVehicles.map((v) => {
+                        const cap = Number(v.payloadCapacity ?? (v as any).maxLoadCapacity ?? (v as any).capacity ?? 0);
+                        return (
+                          <option key={v.vehicleID || v.id} value={v.vehicleID || v.id}>
+                            {v.name} ({v.registrationNumber || v.reg || 'Reg'}) {cap ? `• Max: ${cap.toLocaleString()} kg` : ''}
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
                 </div>
 
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
                     Assign Enrolled Driver *
                   </label>
                   <select
                     value={selectedDriverId}
                     onChange={(e) => setSelectedDriverId(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF' }}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 8, border: '1px solid #D1D5DB', fontSize: '0.875rem', background: '#FFFFFF', textOverflow: 'ellipsis' }}
                   >
-                    {drivers.map((d) => (
-                      <option key={d.driverID || d.userID || d.id} value={d.driverID || d.userID || d.id}>
-                        {d.name} ({d.email})
-                      </option>
-                    ))}
+                    {availableDrivers.length === 0 ? (
+                      <option value="">No available drivers</option>
+                    ) : (
+                      availableDrivers.map((d) => (
+                        <option key={d.driverID || d.userID || d.id} value={d.driverID || d.userID || d.id}>
+                          {d.name} ({d.email})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>

@@ -4,6 +4,7 @@
 // ==============================================================================
 
 import { apiClient } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
 
 export interface CarbonKPIs {
   totalCo2Kg: number;
@@ -178,22 +179,31 @@ export const carbonService = {
     endDate?: string;
     vehicleId?: string;
     driverId?: string;
+    forceRefresh?: boolean;
   }): Promise<CarbonOverviewData> {
-    const res = await apiClient.get<{ success: boolean; data: CarbonOverviewData }>('/api/carbon/overview', {
-      params,
-    });
-    const raw = res.data.data;
-    const totalDist = Number(raw?.kpis?.totalDistanceKm || 0);
-    const totalFuel = Number(raw?.kpis?.totalFuelLiters || 0);
-    const fallbackKmpl = totalFuel > 0 ? Number((totalDist / totalFuel).toFixed(1)) : 0;
+    const key = `carbon:overview:${params?.startDate || ''}:${params?.endDate || ''}:${params?.vehicleId || ''}:${params?.driverId || ''}`;
+    return operationalCache.getOrFetch(
+      key,
+      async () => {
+        const { forceRefresh: _fr, ...apiParams } = params || {};
+        const res = await apiClient.get<{ success: boolean; data: CarbonOverviewData }>('/api/carbon/overview', {
+          params: apiParams,
+        });
+        const raw = res.data.data;
+        const totalDist = Number(raw?.kpis?.totalDistanceKm || 0);
+        const totalFuel = Number(raw?.kpis?.totalFuelLiters || 0);
+        const fallbackKmpl = totalFuel > 0 ? Number((totalDist / totalFuel).toFixed(1)) : 0;
 
-    return {
-      ...raw,
-      kpis: {
-        ...raw?.kpis,
-        avgFuelEconomyKmpl: raw?.kpis?.avgFuelEconomyKmpl ?? fallbackKmpl,
+        return {
+          ...raw,
+          kpis: {
+            ...raw?.kpis,
+            avgFuelEconomyKmpl: raw?.kpis?.avgFuelEconomyKmpl ?? fallbackKmpl,
+          },
+        };
       },
-    };
+      { ttlMs: 30000, forceRefresh: params?.forceRefresh }
+    );
   },
 
   /**
@@ -203,11 +213,20 @@ export const carbonService = {
   async getVehicleEmissions(params?: {
     startDate?: string;
     endDate?: string;
+    forceRefresh?: boolean;
   }): Promise<VehicleEmissionsRank[]> {
-    const res = await apiClient.get<{ success: boolean; data: VehicleEmissionsRank[] }>('/api/carbon/vehicles', {
-      params,
-    });
-    return res.data.data;
+    const key = `carbon:vehicles:${params?.startDate || ''}:${params?.endDate || ''}`;
+    return operationalCache.getOrFetch(
+      key,
+      async () => {
+        const { forceRefresh: _fr, ...apiParams } = params || {};
+        const res = await apiClient.get<{ success: boolean; data: VehicleEmissionsRank[] }>('/api/carbon/vehicles', {
+          params: apiParams,
+        });
+        return res.data.data;
+      },
+      { ttlMs: 30000, forceRefresh: params?.forceRefresh }
+    );
   },
 
   /**
@@ -221,6 +240,7 @@ export const carbonService = {
     notes?: string;
   }): Promise<any> {
     const res = await apiClient.post('/api/carbon/targets', data);
+    operationalCache.invalidate(['carbon:']);
     return res.data;
   },
 

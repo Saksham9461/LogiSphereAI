@@ -4,6 +4,9 @@
 // ==============================================================================
 
 import { apiClient, getWsBaseUrl } from './apiClient';
+import { operationalCache } from '../utils/memoryCache';
+import { offlineSOSQueue } from './offlineSOSQueue';
+import { authStore } from '../stores/authStore';
 import type { EmergencyAlert } from '../types';
 
 export interface AlertWsCallbacks {
@@ -121,48 +124,64 @@ export const alertService = {
     driverId?: string;
     limit?: number;
     offset?: number;
+    forceRefresh?: boolean;
   }): Promise<EmergencyAlert[]> {
-    const response = await apiClient.get('/api/alerts', { params });
-    const data = response.data;
-    const rawList = Array.isArray(data)
-      ? data
-      : Array.isArray(data?.serviceResult)
-      ? data.serviceResult
-      : Array.isArray(data?.data)
-      ? data.data
-      : Array.isArray(data?.alerts)
-      ? data.alerts
-      : [];
+    const key = `alerts:list:${params?.status || 'ALL'}:${params?.driverId || ''}:${params?.limit || ''}:${params?.offset || ''}`;
+    return operationalCache.getOrFetch(
+      key,
+      async () => {
+        const { forceRefresh: _fr, ...apiParams } = params || {};
+        const response = await apiClient.get('/api/alerts', { params: apiParams });
+        const data = response.data;
+        const rawList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.serviceResult)
+          ? data.serviceResult
+          : Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data?.alerts)
+          ? data.alerts
+          : [];
 
-    return rawList.map((a: any) => ({
-      id: String(a.id || a.alertID || a.alert_id || ''),
-      driverId: String(a.driverId || a.driver_id || a.driverID || ''),
-      driverName: a.driverName || a.driver_name || a.driver?.name || 'Driver',
-      tripId: a.tripId || a.trip_id || null,
-      vehicleId: a.vehicleId || a.vehicle_id || null,
-      latitude: a.latitude !== undefined && a.latitude !== null ? Number(a.latitude) : null,
-      longitude: a.longitude !== undefined && a.longitude !== null ? Number(a.longitude) : null,
-      locationStatus: a.locationStatus || a.location_status || 'PRECISE',
-      message: a.message || 'Emergency distress signal triggered',
-      status: (a.status || 'ACTIVE').toUpperCase(),
-      acknowledgedByName: a.acknowledgedByName || a.acknowledged_by_name || null,
-      acknowledgedAt: a.acknowledgedAt || a.acknowledged_at || null,
-      resolvedByName: a.resolvedByName || a.resolved_by_name || null,
-      resolvedAt: a.resolvedAt || a.resolved_at || null,
-      resolutionNote: a.resolutionNote || a.resolution_note || null,
-      createdAt: a.createdAt || a.created_at || new Date().toISOString(),
-      updatedAt: a.updatedAt || a.updated_at || new Date().toISOString(),
-    }));
+        return rawList.map((a: any) => ({
+          id: String(a.id || a.alertID || a.alert_id || ''),
+          driverId: String(a.driverId || a.driver_id || a.driverID || ''),
+          driverName: a.driverName || a.driver_name || a.driver?.name || 'Driver',
+          tripId: a.tripId || a.trip_id || null,
+          vehicleId: a.vehicleId || a.vehicle_id || null,
+          latitude: a.latitude !== undefined && a.latitude !== null ? Number(a.latitude) : null,
+          longitude: a.longitude !== undefined && a.longitude !== null ? Number(a.longitude) : null,
+          locationStatus: a.locationStatus || a.location_status || 'PRECISE',
+          message: a.message || 'Emergency distress signal triggered',
+          status: (a.status || 'ACTIVE').toUpperCase(),
+          acknowledgedByName: a.acknowledgedByName || a.acknowledged_by_name || null,
+          acknowledgedAt: a.acknowledgedAt || a.acknowledged_at || null,
+          resolvedByName: a.resolvedByName || a.resolved_by_name || null,
+          resolvedAt: a.resolvedAt || a.resolved_at || null,
+          resolutionNote: a.resolutionNote || a.resolution_note || null,
+          createdAt: a.createdAt || a.created_at || new Date().toISOString(),
+          updatedAt: a.updatedAt || a.updated_at || new Date().toISOString(),
+        }));
+      },
+      { ttlMs: 10000, forceRefresh: params?.forceRefresh }
+    );
   },
 
-  async getActiveCount(): Promise<number> {
-    const response = await apiClient.get('/api/alerts/count');
-    return Number(response.data?.count ?? response.data?.activeCount ?? 0);
+  async getActiveCount(options?: { forceRefresh?: boolean }): Promise<number> {
+    return operationalCache.getOrFetch(
+      'alerts:activeCount',
+      async () => {
+        const response = await apiClient.get('/api/alerts/count');
+        return Number(response.data?.count ?? response.data?.activeCount ?? 0);
+      },
+      { ttlMs: 10000, forceRefresh: options?.forceRefresh }
+    );
   },
 
   async acknowledgeAlert(id: string): Promise<any> {
     const cleanId = encodeURIComponent(String(id || '').trim().replace(/^#/, ''));
     const response = await apiClient.post(`/api/alerts/${cleanId}/acknowledge`);
+    operationalCache.invalidate(['alerts:']);
     return response.data;
   },
 
@@ -171,6 +190,7 @@ export const alertService = {
     const response = await apiClient.post(`/api/alerts/${cleanId}/resolve`, {
       note: note || 'Resolved by fleet operations dispatcher',
     });
+    operationalCache.invalidate(['alerts:']);
     return response.data;
   },
 
@@ -178,13 +198,57 @@ export const alertService = {
     latitude?: number | null;
     longitude?: number | null;
     message?: string;
+    tripId?: string | null;
+    vehicleId?: string | null;
   }): Promise<any> {
-    const response = await apiClient.post('/api/sos/trigger', {
-      latitude: payload.latitude,
-      longitude: payload.longitude,
+    const clientRequestId = `sos-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    const body = {
+      clientRequestId,
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
       message: payload.message || 'Emergency assistance requested via operations console',
-    });
-    return response.data;
+      tripId: payload.tripId ?? null,
+      vehicleId: payload.vehicleId ?? null,
+    };
+
+    try {
+      const response = await apiClient.post('/api/sos/trigger', body);
+      operationalCache.invalidate(['alerts:']);
+      return response.data;
+    } catch (err: any) {
+      const currentUser = authStore.getState().user;
+      const driverId = String(currentUser?.id || currentUser?.userId || '');
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const status = Number(err?.response?.status ?? err?.status ?? 0);
+      const isNetworkFailure = status === 0 && !err?.response;
+      const isServerError = status >= 500;
+      const isTransientFailure = isOffline || isNetworkFailure || isServerError;
+
+      if (driverId && isTransientFailure) {
+        offlineSOSQueue.enqueue({
+          clientRequestId,
+          driverId,
+          payload: {
+            ...body,
+            userId: driverId,
+            accuracy: null,
+            capturedAt: new Date().toISOString(),
+            locationStatus: payload.latitude != null && payload.longitude != null ? 'PRECISE' : 'UNAVAILABLE',
+            createdAt: new Date().toISOString(),
+          },
+          createdAt: new Date().toISOString(),
+          retryCount: 0,
+          status: 'PENDING_SYNC',
+        });
+        return {
+          success: true,
+          queued: true,
+          clientRequestId,
+          message: 'SOS queued locally and will auto-sync when connectivity returns.',
+        };
+      }
+      throw err;
+    }
   },
 
   async triggerSOS(payload: {

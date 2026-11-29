@@ -106,13 +106,13 @@ export const DriversView: React.FC<DriversViewProps> = ({ onNavigate }) => {
   const [driverScore, setDriverScore] = useState('95');
   const [status, setStatus] = useState('AVAILABLE');
 
-  const fetchDrivers = async () => {
+  const fetchDrivers = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [driversData, tripsData] = await Promise.all([
-        fleetService.getDrivers(),
-        tripService.getTrips().catch(() => [] as Trip[]),
+        fleetService.getDrivers({ forceRefresh }),
+        tripService.getTrips({ forceRefresh }).catch(() => [] as Trip[]),
       ]);
       setDrivers(driversData);
       setTrips(tripsData);
@@ -287,7 +287,7 @@ export const DriversView: React.FC<DriversViewProps> = ({ onNavigate }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={fetchDrivers}
+            onClick={() => fetchDrivers(true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
@@ -639,9 +639,9 @@ export const DriversView: React.FC<DriversViewProps> = ({ onNavigate }) => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 4, whiteSpace: 'nowrap' }}>
                       License Expiry (MM/YYYY)
                     </label>
                     <input

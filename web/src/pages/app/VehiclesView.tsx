@@ -60,11 +60,11 @@ export const VehiclesView: React.FC = () => {
   const [acquisitionCost, setAcquisitionCost] = useState('45000');
   const [status, setStatus] = useState('AVAILABLE');
 
-  const fetchVehicles = async () => {
+  const fetchVehicles = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fleetService.getVehicles();
+      const data = await fleetService.getVehicles({ forceRefresh });
       setVehicles(data);
     } catch (err: any) {
       console.error('Failed to load vehicles', err);
@@ -210,7 +210,7 @@ export const VehiclesView: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
             type="button"
-            onClick={fetchVehicles}
+            onClick={() => fetchVehicles(true)}
             className="btn-secondary"
             disabled={loading}
             style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}

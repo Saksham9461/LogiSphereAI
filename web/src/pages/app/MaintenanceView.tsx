@@ -85,13 +85,13 @@ export const MaintenanceView: React.FC = () => {
     return map;
   }, [vehicles]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [maintList, vList] = await Promise.all([
-        maintenanceService.getMaintenance(),
-        fleetService.getVehicles(),
+        maintenanceService.getMaintenance({ forceRefresh }),
+        fleetService.getVehicles({ forceRefresh }),
       ]);
       setRecords(maintList);
       setVehicles(vList);
@@ -284,7 +284,7 @@ export const MaintenanceView: React.FC = () => {
     if (activeTab === 'FORECAST') {
       fetchForecast();
     } else {
-      fetchData();
+      fetchData(true);
     }
   };
 
@@ -392,7 +392,7 @@ export const MaintenanceView: React.FC = () => {
               <span>{error}</span>
               <button
                 type="button"
-                onClick={fetchData}
+                onClick={() => fetchData(true)}
                 className="btn-secondary"
                 style={{ height: 34, padding: '0 0.75rem', fontSize: '0.78rem' }}
               >

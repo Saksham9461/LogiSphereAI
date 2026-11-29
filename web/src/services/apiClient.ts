@@ -41,22 +41,29 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: () => void): void {
+  unauthorizedHandler = handler;
+}
+
 // Request Interceptor: Attach Bearer JWT and Multi-Organization header
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // 1. Session Token (supports adminToken and standard token)
+    // 1. Session Token (supports adminToken, localStorage token, and sessionStorage token)
     const token =
-      typeof localStorage !== 'undefined'
+      (typeof localStorage !== 'undefined'
         ? localStorage.getItem('adminToken') || localStorage.getItem('token')
-        : null;
+        : null) ||
+      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('token') : null);
     if (token && config.headers && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
 
     // 2. Multi-Organization SaaS Tenant Context
-    // Only attach X-Organization-Id if an active organization session is explicitly established
     const orgId =
-      typeof localStorage !== 'undefined' ? localStorage.getItem('organizationId') : null;
+      (typeof localStorage !== 'undefined' ? localStorage.getItem('organizationId') : null) ||
+      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('organizationId') : null);
 
     if (orgId && config.headers) {
       config.headers['X-Organization-Id'] = orgId;
@@ -80,12 +87,30 @@ apiClient.interceptors.response.use(
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('token');
         localStorage.removeItem('adminToken');
+        localStorage.removeItem('user');
+        localStorage.removeItem('organizationId');
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('token');
+        sessionStorage.removeItem('user');
+        sessionStorage.removeItem('organizationId');
+      }
+      const reqUrl = String(error?.config?.url || '');
+      if (!reqUrl.includes('/auth/login') && !reqUrl.includes('/admin/login')) {
+        unauthorizedHandler?.();
       }
     } else if (status === 403) {
       console.warn('[Web API] Forbidden request (403):', message);
     }
 
-    return Promise.reject(new Error(message));
+    const normalizedError: any = new Error(message);
+    if (status !== undefined) {
+      normalizedError.status = status;
+    }
+    if (error?.response !== undefined) {
+      normalizedError.response = error.response;
+    }
+    return Promise.reject(normalizedError);
   }
 );
 

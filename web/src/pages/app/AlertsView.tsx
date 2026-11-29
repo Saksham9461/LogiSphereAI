@@ -61,13 +61,13 @@ export const AlertsView: React.FC = () => {
   const [resolutionNote, setResolutionNote] = useState('');
   const [resolving, setResolving] = useState(false);
 
-  const fetchAlerts = async () => {
+  const fetchAlerts = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [data, vData] = await Promise.all([
-        alertService.getAlerts(),
-        fleetService.getVehicles().catch(() => [] as Vehicle[]),
+        alertService.getAlerts({ forceRefresh }),
+        fleetService.getVehicles({ forceRefresh }).catch(() => [] as Vehicle[]),
       ]);
       setAlerts(data);
       if (Array.isArray(vData)) setVehicles(vData);
@@ -231,7 +231,7 @@ export const AlertsView: React.FC = () => {
           <div className="alerts-action-buttons">
             <button
               type="button"
-              onClick={fetchAlerts}
+              onClick={() => fetchAlerts(true)}
               className="btn-secondary alerts-btn"
               disabled={loading}
             >

@@ -81,15 +81,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     }
   };
 
-  const fetchSummary = async () => {
+  const fetchSummary = async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
       const [summaryRes, vListRes, dListRes, attRes] = await Promise.allSettled([
-        dashboardService.getSummary(),
-        fleetService.getVehicles(),
-        fleetService.getDrivers(),
-        attendanceService.getStatus(),
+        dashboardService.getSummary({ forceRefresh }),
+        fleetService.getVehicles({ forceRefresh }),
+        fleetService.getDrivers({ forceRefresh }),
+        attendanceService.getStatus({ forceRefresh }),
       ]);
 
       if (summaryRes.status === 'fulfilled') {
@@ -408,7 +408,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           <button
             type="button"
-            onClick={fetchSummary}
+            onClick={() => fetchSummary(true)}
             className="btn-secondary dashboard-refresh-btn"
             disabled={loading}
           >
