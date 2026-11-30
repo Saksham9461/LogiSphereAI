@@ -40,6 +40,7 @@ import {
 } from '../../utils/rbac';
 import { alertService } from '../../services/alertService';
 import { attendanceService } from '../../services/attendanceService';
+import { geofenceMonitor, type GeofenceExitEvent } from '../../services/geofenceMonitor';
 import { chatService } from '../../services/chatService';
 import { sosSyncWorker } from '../../services/sosSyncWorker';
 import { operationalCache } from '../../utils/memoryCache';
@@ -95,6 +96,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [sosFeedback, setSosFeedback] = useState<{ title: string; message: string } | null>(null);
   const [clockInStatus, setClockInStatus] = useState<'loading' | 'clocked_in' | 'not_clocked_in'>('loading');
   const [showClockInRequiredModal, setShowClockInRequiredModal] = useState(false);
+  const [geofenceExitEvent, setGeofenceExitEvent] = useState<GeofenceExitEvent | null>(null);
 
   // Resize listener for responsive desktop collapse vs mobile drawer (768px mobile breakpoint)
   useEffect(() => {
@@ -290,8 +292,27 @@ export const AppShell: React.FC<AppShellProps> = ({
     const loadAttendance = async () => {
       try {
         const res = await attendanceService.getStatus();
-        if (active) {
-          setClockInStatus(res.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        if (!active) return;
+        setClockInStatus(res.clockedIn ? 'clocked_in' : 'not_clocked_in');
+        if (res.clockedIn && res.geofence?.latitude && res.geofence?.longitude) {
+          const shiftKey = String(
+            res.activeRecord?.id || res.activeRecord?.clockInTime || `${user?.id || 'user'}-active`
+          );
+          geofenceMonitor.start({
+            shiftKey,
+            geofence: {
+              latitude: Number(res.geofence.latitude),
+              longitude: Number(res.geofence.longitude),
+              geofenceRadius: Number(res.geofence.geofenceRadius || 500),
+              organizationName: res.geofence.organizationName,
+            },
+            onExit: (evt) => {
+              setShowClockInRequiredModal(false);
+              setGeofenceExitEvent(evt);
+            },
+          });
+        } else {
+          geofenceMonitor.stop();
         }
       } catch {
         // Keep current/loading state if network check fails
@@ -305,14 +326,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         setClockInStatus(detail.clockedIn ? 'clocked_in' : 'not_clocked_in');
         if (detail.clockedIn) {
           setShowClockInRequiredModal(false);
+          void loadAttendance();
+        } else {
+          geofenceMonitor.stop();
         }
       } else {
-        loadAttendance();
+        void loadAttendance();
       }
     };
     window.addEventListener('logisphere:attendance-changed', onAttendanceChanged);
     return () => {
       active = false;
+      geofenceMonitor.stop();
       window.removeEventListener('logisphere:attendance-changed', onAttendanceChanged);
     };
   }, [user?.id]);
@@ -322,11 +347,11 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   // Guard direct URL hash navigation when user is not clocked in
   useEffect(() => {
-    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(currentRoute)) {
+    if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(currentRoute) && !geofenceExitEvent) {
       setShowClockInRequiredModal(true);
       onNavigate('dashboard');
     }
-  }, [clockInStatus, currentRoute, onNavigate]);
+  }, [clockInStatus, currentRoute, onNavigate, geofenceExitEvent]);
 
   const handleNavClick = (key: string) => {
     if (clockInStatus === 'not_clocked_in' && !CLOCK_IN_EXEMPT.has(key)) {
@@ -874,6 +899,85 @@ export const AppShell: React.FC<AppShellProps> = ({
               }}
             >
               Go to Dashboard
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Geofence Exit Warning Modal */}
+      <Modal
+        isOpen={Boolean(geofenceExitEvent)}
+        onClose={() => setGeofenceExitEvent(null)}
+        title="Geofence Exit Detected"
+        size="sm"
+        closeOnBackdropClick={false}
+        closeOnEscape={false}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.75rem',
+              padding: '0.9rem 1rem',
+              borderRadius: 10,
+              background: '#FEF2F2',
+              border: '1px solid #FECACA',
+            }}
+          >
+            <ShieldAlert size={20} color="#DC2626" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#991B1B', marginBottom: 4 }}>
+                You have exited the assigned geofence radius.
+              </div>
+              <div style={{ fontSize: '0.84rem', color: '#7F1D1D', lineHeight: 1.45 }}>
+                Your attendance has been automatically clocked out to keep shift logs accurate.
+              </div>
+            </div>
+          </div>
+
+          {geofenceExitEvent && (
+            <div
+              style={{
+                background: '#F9FAFB',
+                border: '1px solid #E5E7EB',
+                borderRadius: 10,
+                padding: '0.85rem 1rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.45rem',
+                fontSize: '0.84rem',
+                color: '#374151',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#6B7280' }}>Detected Exit Time</span>
+                <strong style={{ color: '#111827' }}>{geofenceExitEvent.exitTime}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#6B7280' }}>Facility</span>
+                <strong style={{ color: '#111827' }}>{geofenceExitEvent.organizationName}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#6B7280' }}>Distance Recorded</span>
+                <strong style={{ color: '#DC2626' }}>
+                  {geofenceExitEvent.distanceMeters}m (Limit: {geofenceExitEvent.geofenceRadius}m)
+                </strong>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setGeofenceExitEvent(null);
+                onNavigate('dashboard');
+              }}
+            >
+              Understood
             </button>
           </div>
         </div>

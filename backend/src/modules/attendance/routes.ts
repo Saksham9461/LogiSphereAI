@@ -668,6 +668,9 @@ attendanceRouter.post('/clock-out', optionalAuth, async (req, res) => {
 
     // If driver coordinates are submitted, validate geofence against driver's organization
     const { latitude, longitude } = req.body ?? {};
+    const isAutoGeofenceExit =
+      Boolean(req.body?.autoClockOut) ||
+      String(req.body?.clockOutType || '').toUpperCase() === 'AUTOMATIC';
     let clockOutDistance: number | null = null;
     let orgName = 'Authorized Facility';
     let geofenceRadius = 500;
@@ -691,8 +694,8 @@ attendanceRouter.post('/clock-out', optionalAuth, async (req, res) => {
         geofenceRadius = orgRadius;
         clockOutDistance = Math.round(distanceMeters(driverLat, driverLon, orgLat, orgLon));
 
-        // Enforce geofence boundary if coordinates are provided
-        if (clockOutDistance > geofenceRadius) {
+        // Enforce geofence boundary if coordinates are provided (unless automatic geofence-exit clock-out)
+        if (clockOutDistance > geofenceRadius && !isAutoGeofenceExit) {
           const { tripId, tripID, locationDescription, reason } = req.body ?? {};
           const targetTripId = tripId || tripID;
           const hasReasonParam = locationDescription !== undefined || reason !== undefined;
@@ -825,17 +828,18 @@ attendanceRouter.post('/clock-out', optionalAuth, async (req, res) => {
       {
         clockOutTime: timeStr,
         clockouttime: timeStr,
-        autoClockOut: false,
-        auto_clock_out: false,
-        clockOutType: 'MANUAL',
-        clock_out_type: 'MANUAL',
+        autoClockOut: isAutoGeofenceExit,
+        auto_clock_out: isAutoGeofenceExit,
+        clockOutType: isAutoGeofenceExit ? 'AUTOMATIC' : 'MANUAL',
+        clock_out_type: isAutoGeofenceExit ? 'AUTOMATIC' : 'MANUAL',
+        ...(isAutoGeofenceExit ? { status: 'AUTO_CLOSED' } : {}),
       }
     );
     const updatedRecord = normalizeRecord(updatedRaw) || {
       ...openRecord,
       clockOutTime: timeStr,
-      clockOutType: 'MANUAL',
-      autoClockOut: false,
+      clockOutType: isAutoGeofenceExit ? 'AUTOMATIC' : 'MANUAL',
+      autoClockOut: isAutoGeofenceExit,
     };
 
     const freshAll = await db.list('attendance_records');
