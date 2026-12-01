@@ -9,6 +9,7 @@ import { apiClient, registerUnauthorizedHandler } from '../services/apiClient';
 import { operationalCache } from '../utils/memoryCache';
 import { notificationStore } from './notificationStore';
 import { offlineSOSQueue } from '../services/offlineSOSQueue';
+import { geofenceMonitor } from '../services/geofenceMonitor';
 import type { AuthUser } from '../types';
 
 export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';
@@ -170,6 +171,7 @@ class AuthStore {
       operationalCache.clearAll();
       notificationStore.clearAll();
       offlineSOSQueue.resetMemoryCache();
+      geofenceMonitor.resetAll();
       this.clearSession();
 
       const storage = rememberMe ? localStorage : sessionStorage;
@@ -200,6 +202,7 @@ class AuthStore {
     operationalCache.clearAll();
     notificationStore.clearAll();
     offlineSOSQueue.resetMemoryCache();
+    geofenceMonitor.resetAll();
     this.clearSession();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('logisphere:logout'));

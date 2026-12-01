@@ -12,6 +12,47 @@ import type {
   GroupedAttendanceReportResponse,
 } from '../types';
 
+export interface BrowserLocationCoords {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
+export function getBrowserCoordinates(): Promise<BrowserLocationCoords> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Geolocation is not supported by your browser.'));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        });
+      },
+      (geoErr) => {
+        if (geoErr.code === 1) {
+          reject(
+            new Error(
+              'Location permission denied. Please enable location permissions in your browser to clock in.'
+            )
+          );
+        } else {
+          reject(
+            new Error(
+              `Unable to acquire GPS position: ${geoErr.message}. Please enable location permissions.`
+            )
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+    );
+  });
+}
+
 export const attendanceService = {
   async getStatus(options?: { forceRefresh?: boolean }): Promise<AttendanceStatusResponse> {
     return operationalCache.getOrFetch(
@@ -70,8 +111,10 @@ export const attendanceService = {
   },
 
   async clockOut(payload: {
-    latitude: number;
-    longitude: number;
+    latitude?: number;
+    longitude?: number;
+    autoClockOut?: boolean;
+    clockOutType?: 'MANUAL' | 'AUTOMATIC';
   }): Promise<any> {
     const response = await apiClient.post('/api/attendance/clock-out', payload);
     operationalCache.invalidate(['attendance:', 'dashboard:']);
