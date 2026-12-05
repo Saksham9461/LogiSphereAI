@@ -1034,8 +1034,8 @@ aiRouter.post('/query', authenticate, async (req: Request, res: Response) => {
       suggestions: isDriver ? DRIVER_SUGGESTIONS : MANAGER_SUGGESTIONS,
     };
 
-    const geminiApiKey = env.GEMINI_API_KEY || env.AI_API_KEY;
-    if (geminiApiKey && rawQuery.length > 5) {
+    const hasConfiguredAi = aiProviderManager.getConfiguredProviders().length > 0;
+    if (hasConfiguredAi && rawQuery.length > 5) {
       const availableVehiclesCount = vehicles.filter((v: any) => String(v.status || '').toUpperCase() === 'AVAILABLE').length;
       const systemPrompt = `
 You are LogiSphere AI, a smart Fleet Intelligence Assistant.
@@ -1402,8 +1402,8 @@ aiRouter.post('/route-recommendation', authenticate, async (req: Request, res: R
       source: 'fallback' as const,
     };
 
-    const geminiApiKey = env.GEMINI_API_KEY || env.AI_API_KEY;
-    if (geminiApiKey) {
+    const hasConfiguredAi = aiProviderManager.getConfiguredProviders().length > 0;
+    if (hasConfiguredAi) {
       const promptText = `
 You are an expert logistics fleet routing assistant for LogiSphere AI.
 Compare the following candidate routes for trip "${tripID}" (Cargo Weight: ${trip.cargoWeight || 500} kg):

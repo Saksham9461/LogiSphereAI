@@ -199,6 +199,7 @@ describe('LogiSphere AI — Smart Caching, Resilience & Fallback Architecture', 
           ok: true,
           status: 200,
           json: async () => ({
+            choices: [{ message: { content: JSON.stringify({ ok: true }) } }],
             candidates: [{ content: { parts: [{ text: JSON.stringify({ ok: true }) }] } }],
           }),
         };
@@ -247,8 +248,8 @@ describe('LogiSphere AI — Smart Caching, Resilience & Fallback Architecture', 
         getFallback: () => fallback,
       });
 
-      // Crucial: Must NOT retry 3 times on daily quota exhaustion! Exactly 1 call attempted
-      expect(callCount).toBe(1);
+      // Crucial: Must NOT retry 3 times per provider on daily quota exhaustion! At most 1 call per configured provider
+      expect(callCount).toBeLessThanOrEqual(2);
       expect(result).toEqual(fallback);
     } finally {
       global.fetch = globalFetch;
