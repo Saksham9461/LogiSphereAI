@@ -4,7 +4,7 @@
 // /api/analytics/maintenance-forecast
 // ==============================================================================
 
-import { apiClient } from './apiClient';
+import { apiClient, AI_REQUEST_TIMEOUT_MS } from './apiClient';
 import { operationalCache } from '../utils/memoryCache';
 import type { MaintenanceRecord } from '../types';
 
@@ -150,7 +150,9 @@ export const maintenanceService = {
   },
 
   async getMaintenanceForecast(): Promise<MaintenanceForecastItem[]> {
-    const response = await apiClient.get('/api/analytics/maintenance-forecast');
+    const response = await apiClient.get('/api/analytics/maintenance-forecast', {
+      timeout: AI_REQUEST_TIMEOUT_MS,
+    });
     const data = response.data?.data || response.data?.serviceResult || response.data?.forecast || response.data;
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.forecast)) return data.forecast;
@@ -159,7 +161,9 @@ export const maintenanceService = {
   },
 
   async getMaintenanceForecastData(): Promise<MaintenanceForecastData | null> {
-    const response = await apiClient.get('/api/analytics/maintenance-forecast');
+    const response = await apiClient.get('/api/analytics/maintenance-forecast', {
+      timeout: AI_REQUEST_TIMEOUT_MS,
+    });
     const payload = response.data?.data || response.data?.serviceResult || response.data;
     if (
       payload &&

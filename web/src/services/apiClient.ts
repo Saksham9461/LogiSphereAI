@@ -33,6 +33,8 @@ export function getWsBaseUrl(): string {
  * Centralized Axios client configured with credentials, multi-tenant headers,
  * and authentication interceptors.
  */
+export const AI_REQUEST_TIMEOUT_MS = 60000;
+
 export const apiClient: AxiosInstance = axios.create({
   baseURL: getApiBaseUrl(),
   timeout: 15000,

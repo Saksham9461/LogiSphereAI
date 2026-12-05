@@ -3,7 +3,7 @@
 // Connects to /api/trip, /api/trip/:id/delay-insights, /api/trip/:id/destination-weather
 // ==============================================================================
 
-import { apiClient } from './apiClient';
+import { apiClient, AI_REQUEST_TIMEOUT_MS } from './apiClient';
 import { operationalCache } from '../utils/memoryCache';
 import { fetchWeatherWithCache } from '../utils/weatherCache';
 import type { Trip } from '../types';
@@ -103,7 +103,9 @@ export const tripService = {
   async getDelayInsights(tripID: string): Promise<any> {
     const cleanId = encodeURIComponent(String(tripID || '').trim().replace(/^#/, ''));
     return operationalCache.coalesce(`trips:delay:${cleanId}`, async () => {
-      const response = await apiClient.get(`/api/trip/${cleanId}/delay-insights`);
+      const response = await apiClient.get(`/api/trip/${cleanId}/delay-insights`, {
+        timeout: AI_REQUEST_TIMEOUT_MS,
+      });
       return response.data?.data || response.data?.serviceResult || response.data;
     });
   },

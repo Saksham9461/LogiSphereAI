@@ -3,7 +3,7 @@
 // Backed by GET /api/dashboard/summary and GET /api/analytics
 // ==============================================================================
 
-import { apiClient } from './apiClient';
+import { apiClient, AI_REQUEST_TIMEOUT_MS } from './apiClient';
 import { operationalCache } from '../utils/memoryCache';
 import type { Trip } from '../types';
 
@@ -77,7 +77,9 @@ export const dashboardService = {
     return operationalCache.getOrFetch(
       'analytics:overview',
       async () => {
-        const res = await apiClient.get<FleetAnalyticsData>('/api/analytics');
+        const res = await apiClient.get<FleetAnalyticsData>('/api/analytics', {
+          timeout: AI_REQUEST_TIMEOUT_MS,
+        });
         return res.data;
       },
       { ttlMs: 30000, forceRefresh: options?.forceRefresh }
