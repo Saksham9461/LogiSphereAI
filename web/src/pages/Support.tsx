@@ -365,7 +365,7 @@ export const Support: React.FC<SupportProps> = ({ onNavigate }) => {
                 </p>
                 <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: '0.75rem 1rem', marginBottom: '0.5rem' }}>
                   <div style={{ color: '#991B1B', fontWeight: 800, fontSize: '1.1rem', letterSpacing: '0.02em' }}>
-                    +1 (800) 555-LOGI
+                    +91 9461286197
                   </div>
                   <div style={{ color: '#B91C1C', fontSize: '0.75rem', marginTop: 2 }}>
                     Toll-Free &bull; 24 Hours &bull; Priority Dispatch Team

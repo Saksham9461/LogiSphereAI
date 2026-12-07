@@ -18,7 +18,7 @@ export interface ProviderAttemptResult {
 
 export class AIProviderManager {
   private providers: Map<AiProviderName, IAiProviderAdapter> = new Map();
-  private providerSequence: AiProviderName[] = ['gemini', 'groq', 'cerebras'];
+  private providerSequence: AiProviderName[] = ['groq', 'gemini', 'cerebras'];
 
   constructor() {
     this.registerProvider(new GeminiProviderAdapter());
@@ -76,8 +76,8 @@ export class AIProviderManager {
 
   /**
    * Execute request with automatic fallback priority:
-   * 1. Gemini
-   * 2. Groq
+   * 1. Groq
+   * 2. Gemini
    * 3. Cerebras
    */
   async execute<T = any>(
