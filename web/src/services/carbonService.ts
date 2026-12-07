@@ -3,7 +3,7 @@
 // Backed strictly by existing backend endpoints mounted at /api/carbon
 // ==============================================================================
 
-import { apiClient } from './apiClient';
+import { apiClient, AI_REQUEST_TIMEOUT_MS } from './apiClient';
 import { operationalCache } from '../utils/memoryCache';
 
 export interface CarbonKPIs {
@@ -188,6 +188,7 @@ export const carbonService = {
         const { forceRefresh: _fr, ...apiParams } = params || {};
         const res = await apiClient.get<{ success: boolean; data: CarbonOverviewData }>('/api/carbon/overview', {
           params: apiParams,
+          timeout: AI_REQUEST_TIMEOUT_MS,
         });
         const raw = res.data.data;
         const totalDist = Number(raw?.kpis?.totalDistanceKm || 0);
@@ -222,6 +223,7 @@ export const carbonService = {
         const { forceRefresh: _fr, ...apiParams } = params || {};
         const res = await apiClient.get<{ success: boolean; data: VehicleEmissionsRank[] }>('/api/carbon/vehicles', {
           params: apiParams,
+          timeout: AI_REQUEST_TIMEOUT_MS,
         });
         return res.data.data;
       },
@@ -254,7 +256,11 @@ export const carbonService = {
     vehicleType?: string;
     candidateRoutes: EcoRouteCandidateInput[];
   }): Promise<EcoRouteResult> {
-    const res = await apiClient.post<{ success: boolean; data: EcoRouteResult }>('/api/carbon/eco-route-compare', data);
+    const res = await apiClient.post<{ success: boolean; data: EcoRouteResult }>(
+      '/api/carbon/eco-route-compare',
+      data,
+      { timeout: AI_REQUEST_TIMEOUT_MS }
+    );
     return res.data.data;
   },
 };

@@ -25,7 +25,8 @@ import { useAuth } from '../../stores/authStore';
 import { dashboardService } from '../../services/dashboardService';
 import type { DashboardSummary } from '../../services/dashboardService';
 import { fleetService } from '../../services/fleetService';
-import { attendanceService } from '../../services/attendanceService';
+import { attendanceService, getBrowserCoordinates } from '../../services/attendanceService';
+import { calculateHaversineMeters } from '../../services/geofenceMonitor';
 import type { Vehicle, Driver, AttendanceStatusResponse } from '../../types';
 import { CanonicalRole, normalizeRole } from '../../utils/rbac';
 import { Loader, FullScreenLoader } from '../../components/Loader';
@@ -54,22 +55,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const [vehicleType, setVehicleType] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
 
-  // Request HTML5 GPS coordinates for geofenced shift clock in/out
+  // Request HTML5 GPS coordinates on mount for geofenced shift clock in/out
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setCurrentCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
-        },
-        (err) => {
-          console.warn('Geolocation acquisition skipped or declined:', err);
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-      );
-    }
+    getBrowserCoordinates()
+      .then((coords) => {
+        setCurrentCoords({ lat: coords.lat, lng: coords.lng });
+      })
+      .catch((err) => {
+        console.warn('Geolocation acquisition skipped or declined:', err);
+      });
   }, []);
 
   const fetchAttendanceStatus = async () => {
@@ -125,13 +119,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     setClockActionType('in');
     setClockFeedback(null);
     try {
-      const lat = currentCoords?.lat || attendanceData?.geofence?.latitude || 23.0225;
-      const lng = currentCoords?.lng || attendanceData?.geofence?.longitude || 72.5714;
-      const locationName = attendanceData?.geofence?.organizationName || 'LogiSphere Fleet HQ';
+      // Strictly require real browser GPS coordinates — never fall back to HQ coordinates
+      const coords = await getBrowserCoordinates();
+      setCurrentCoords({ lat: coords.lat, lng: coords.lng });
+      const geofence = attendanceData?.geofence;
+      const locationName = geofence?.organizationName || 'LogiSphere Fleet HQ';
+
+      if (geofence?.latitude && geofence?.longitude) {
+        const radius = geofence.geofenceRadius ?? 500;
+        const distance = Math.round(
+          calculateHaversineMeters(coords.lat, coords.lng, geofence.latitude, geofence.longitude)
+        );
+        if (distance > radius) {
+          setClockFeedback({
+            type: 'error',
+            message: `You are outside the authorized geofence boundary (${distance}m from ${locationName}, permitted <= ${radius}m).`,
+          });
+          return;
+        }
+      }
 
       await attendanceService.clockIn({
-        latitude: lat,
-        longitude: lng,
+        latitude: coords.lat,
+        longitude: coords.lng,
         locationName,
       });
       await fetchAttendanceStatus();

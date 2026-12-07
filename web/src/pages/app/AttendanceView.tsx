@@ -18,7 +18,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../../stores/authStore';
-import { attendanceService } from '../../services/attendanceService';
+import { attendanceService, getBrowserCoordinates } from '../../services/attendanceService';
 import type {
   AttendanceRecord,
   AttendanceStatusResponse,
@@ -254,26 +254,19 @@ export const AttendanceView: React.FC = () => {
   }, [fetchReport, selectedDatePreset, debouncedSearch]);
 
   // Get current browser position
-  const requestLocation = () => {
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by your browser');
-      return;
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const requestLocation = async () => {
+    try {
+      const coords = await getBrowserCoordinates();
+      setCurrentCoords(coords);
+      setLocationError(null);
+      return coords;
+    } catch (geoErr: any) {
+      const msg = geoErr?.message || 'Unable to acquire GPS position. Please enable location permissions.';
+      setLocationError(msg);
+      setError(msg);
+      return null;
     }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCurrentCoords({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
-      },
-      (geoErr) => {
-        console.warn('Geolocation error:', geoErr);
-        setError(`Unable to acquire GPS position: ${geoErr.message}. Please enable location permissions.`);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
-    );
   };
 
   useEffect(() => {
@@ -292,20 +285,23 @@ export const AttendanceView: React.FC = () => {
   const isWithinGeofence = distanceMeters !== null && distanceMeters <= geofenceRadius;
 
   const handleClockIn = async () => {
-    if (distanceMeters !== null && distanceMeters > geofenceRadius) {
-      setError(`You are ${distanceMeters}m away from ${statusData?.geofence?.organizationName || 'HQ'}, outside the ${geofenceRadius}m geofence radius.`);
-      return;
-    }
-
     setActionLoading(true);
     setError(null);
     try {
-      const lat = currentCoords?.lat || statusData?.geofence?.latitude || 37.7749;
-      const lng = currentCoords?.lng || statusData?.geofence?.longitude || -122.4194;
+      // Strictly require real browser GPS coordinates — never fall back to HQ coordinates
+      const coords = currentCoords || (await requestLocation());
+      if (!coords) {
+        return;
+      }
+
+      if (distanceMeters !== null && distanceMeters > geofenceRadius) {
+        setError(`You are ${distanceMeters}m away from ${statusData?.geofence?.organizationName || 'HQ'}, outside the ${geofenceRadius}m geofence radius.`);
+        return;
+      }
 
       await attendanceService.clockIn({
-        latitude: lat,
-        longitude: lng,
+        latitude: coords.lat,
+        longitude: coords.lng,
         distanceFromOffice: distanceMeters ?? undefined,
         locationName: statusData?.geofence?.organizationName || 'LogiSphere Fleet HQ',
       });
@@ -625,9 +621,11 @@ export const AttendanceView: React.FC = () => {
         >
           <div>
             <span style={{ color: '#6B7280' }}>Browser GPS Latitude / Longitude:</span>
-            <div className="ops-mono" style={{ fontWeight: 600, color: '#111827', marginTop: 2 }}>
+            <div className="ops-mono" style={{ fontWeight: 600, color: locationError && !currentCoords ? '#B91C1C' : '#111827', marginTop: 2 }}>
               {currentCoords
                 ? `${currentCoords.lat.toFixed(5)}, ${currentCoords.lng.toFixed(5)} (±${Math.round(currentCoords.accuracy)}m)`
+                : locationError
+                ? 'Location Permission Denied'
                 : 'Acquiring GPS fix...'}
             </div>
           </div>
@@ -658,6 +656,8 @@ export const AttendanceView: React.FC = () => {
                     {distanceMeters}m ({isWithinGeofence ? 'Within Geofence' : 'Outside Perimeter'})
                   </span>
                 </>
+              ) : locationError ? (
+                <span style={{ color: '#B91C1C' }}>Location Required</span>
               ) : (
                 'Calculating...'
               )}

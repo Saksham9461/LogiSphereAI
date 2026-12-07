@@ -40,7 +40,7 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
     vi.restoreAllMocks();
   });
 
-  it('1. Primary provider Gemini succeeds on healthy call', async () => {
+  it('1. Primary provider Groq succeeds on healthy call', async () => {
     const manager = new AIProviderManager();
     const mockGemini = new MockAdapter('gemini', true, true);
     const mockGroq = new MockAdapter('groq', true, true);
@@ -56,20 +56,20 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
 
     const { response, attempts } = await manager.execute({ userPrompt: 'test prompt' });
 
-    expect(response.provider).toBe('gemini');
-    expect(geminiSpy).toHaveBeenCalledTimes(1);
-    expect(groqSpy).not.toHaveBeenCalled();
+    expect(response.provider).toBe('groq');
+    expect(groqSpy).toHaveBeenCalledTimes(1);
+    expect(geminiSpy).not.toHaveBeenCalled();
     expect(cerebrasSpy).not.toHaveBeenCalled();
     expect(attempts).toHaveLength(1);
     expect(attempts[0].success).toBe(true);
   });
 
-  it('2. Gemini rate-limit/quota failure seamlessly falls back to Groq', async () => {
+  it('2. Groq rate-limit/quota failure seamlessly falls back to Gemini', async () => {
     const manager = new AIProviderManager();
-    const mockGemini = new MockAdapter('gemini', true, true, async () => {
-      throw new AiProviderError('gemini', 'Rate limited 429', { status: 429, isRetryable: true, isQuotaExhausted: true });
+    const mockGemini = new MockAdapter('gemini', true, true);
+    const mockGroq = new MockAdapter('groq', true, true, async () => {
+      throw new AiProviderError('groq', 'Rate limited 429', { status: 429, isRetryable: true, isQuotaExhausted: true });
     });
-    const mockGroq = new MockAdapter('groq', true, true);
     const mockCerebras = new MockAdapter('cerebras', true, true);
 
     const geminiSpy = vi.spyOn(mockGemini, 'execute');
@@ -82,24 +82,24 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
 
     const { response, attempts } = await manager.execute({ userPrompt: 'test prompt' });
 
-    expect(response.provider).toBe('groq');
-    expect(geminiSpy).toHaveBeenCalledTimes(1);
+    expect(response.provider).toBe('gemini');
     expect(groqSpy).toHaveBeenCalledTimes(1);
+    expect(geminiSpy).toHaveBeenCalledTimes(1);
     expect(cerebrasSpy).not.toHaveBeenCalled();
     expect(attempts).toHaveLength(2);
-    expect(attempts[0].provider).toBe('gemini');
+    expect(attempts[0].provider).toBe('groq');
     expect(attempts[0].success).toBe(false);
-    expect(attempts[1].provider).toBe('groq');
+    expect(attempts[1].provider).toBe('gemini');
     expect(attempts[1].success).toBe(true);
   });
 
-  it('3. Groq failure cascades to Cerebras', async () => {
+  it('3. Gemini failure cascades to Cerebras', async () => {
     const manager = new AIProviderManager();
-    const mockGemini = new MockAdapter('gemini', true, true, async () => {
-      throw new AiProviderError('gemini', 'Server error 503', { status: 503, isRetryable: true });
-    });
     const mockGroq = new MockAdapter('groq', true, true, async () => {
       throw new AiProviderError('groq', 'Rate limit 429', { status: 429, isRetryable: true });
+    });
+    const mockGemini = new MockAdapter('gemini', true, true, async () => {
+      throw new AiProviderError('gemini', 'Server error 503', { status: 503, isRetryable: true });
     });
     const mockCerebras = new MockAdapter('cerebras', true, true);
 
@@ -114,8 +114,8 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
     const { response, attempts } = await manager.execute({ userPrompt: 'test prompt' });
 
     expect(response.provider).toBe('cerebras');
-    expect(geminiSpy).toHaveBeenCalledTimes(1);
     expect(groqSpy).toHaveBeenCalledTimes(1);
+    expect(geminiSpy).toHaveBeenCalledTimes(1);
     expect(cerebrasSpy).toHaveBeenCalledTimes(1);
     expect(attempts).toHaveLength(3);
     expect(attempts[2].provider).toBe('cerebras');
@@ -124,8 +124,8 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
 
   it('4. Unconfigured providers are cleanly skipped without wasted network attempts', async () => {
     const manager = new AIProviderManager();
-    const mockGemini = new MockAdapter('gemini', false, false); // not configured
-    const mockGroq = new MockAdapter('groq', true, true); // configured
+    const mockGroq = new MockAdapter('groq', false, false); // not configured
+    const mockGemini = new MockAdapter('gemini', true, true); // configured
     const mockCerebras = new MockAdapter('cerebras', false, false); // not configured
 
     const geminiSpy = vi.spyOn(mockGemini, 'execute');
@@ -137,17 +137,17 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
 
     const { response, attempts } = await manager.execute({ userPrompt: 'test prompt' });
 
-    expect(response.provider).toBe('groq');
-    expect(geminiSpy).not.toHaveBeenCalled();
-    expect(groqSpy).toHaveBeenCalledTimes(1);
+    expect(response.provider).toBe('gemini');
+    expect(groqSpy).not.toHaveBeenCalled();
+    expect(geminiSpy).toHaveBeenCalledTimes(1);
     expect(attempts).toHaveLength(1);
-    expect(attempts[0].provider).toBe('groq');
+    expect(attempts[0].provider).toBe('gemini');
   });
 
   it('5. Providers currently in cooldown are skipped', async () => {
     const manager = new AIProviderManager();
-    const mockGemini = new MockAdapter('gemini', true, false); // in cooldown
-    const mockGroq = new MockAdapter('groq', true, true);
+    const mockGroq = new MockAdapter('groq', true, false); // in cooldown
+    const mockGemini = new MockAdapter('gemini', true, true);
 
     const geminiSpy = vi.spyOn(mockGemini, 'execute');
     const groqSpy = vi.spyOn(mockGroq, 'execute');
@@ -157,13 +157,13 @@ describe('AIProviderManager Fallback Sequence & Resilience', () => {
 
     const { response, attempts } = await manager.execute({ userPrompt: 'test prompt' });
 
-    expect(response.provider).toBe('groq');
-    expect(geminiSpy).not.toHaveBeenCalled();
-    expect(groqSpy).toHaveBeenCalledTimes(1);
-    expect(attempts[0].provider).toBe('gemini');
+    expect(response.provider).toBe('gemini');
+    expect(groqSpy).not.toHaveBeenCalled();
+    expect(geminiSpy).toHaveBeenCalledTimes(1);
+    expect(attempts[0].provider).toBe('groq');
     expect(attempts[0].success).toBe(false);
     expect(attempts[0].error).toContain('cooldown');
-    expect(attempts[1].provider).toBe('groq');
+    expect(attempts[1].provider).toBe('gemini');
   });
 
   it('6. All providers failing triggers deterministic fallback via executeResilientAi', async () => {
