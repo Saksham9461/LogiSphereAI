@@ -139,7 +139,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             </a>
             <span style={{ color: '#D1D5DB' }}>&bull;</span>
             <a
-              href="https://www.linkedin.com/company/logisphere-ai"
+              href="https://www.linkedin.com/in/saksham-ojha-08377329b"
               target="_blank"
               rel="noopener noreferrer"
               className="saas-footer-link"
